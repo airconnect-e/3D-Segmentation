@@ -7,3 +7,11 @@
 # Ignore prebuilt COLMAP binaries
 /export/colmap_pipeline/colmap_bin/
 
+# Local Gaussian Splatting dependencies, environments, datasets, and training outputs
+/_vendor/
+/third_party/
+/.venv-gsplat/
+/runs/
+/data/
+/export/scenes.zip
+

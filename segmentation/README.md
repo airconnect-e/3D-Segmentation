@@ -1,0 +1,97 @@
+# 3D segmentation preparation
+
+These utilities prepare the current COLMAP capture and dense cloud for a
+segmentation model that is still training.  They do not download or invoke a
+model, so they are safe to run now.
+
+## What is ready now
+
+1. `prepare_cloud_index.py` scans `data/fused_dense.ply` and writes a compact
+   per-point spatial-tile index.  Later fusion can load one tile at a time
+   instead of attempting to keep all 45.9 million points and labels in VRAM.
+2. `validate_mask_set.py` validates the masks produced by the image
+   segmentation model against the COLMAP image set before a long 3D fusion
+   run.
+3. `export_labeled_ply.py` writes the final labelled cloud once fusion has
+   produced one class ID per original dense-cloud point.
+
+## Prepare the dense cloud now
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\segmentation\prepare_segmentation.ps1
+```
+
+This reads the 1.24 GB point cloud and writes `data/segmentation_cache/`.
+It does not modify the original PLY.  The generated `point_tiles.u32` is about
+184 MB because it stores one `uint32` tile ID for every point.
+
+## Expected masks when the model is ready
+
+Put one class-ID PNG per input image in a directory, using the same stem:
+
+```
+data/scenes/images/frame_000000.png
+model_output/masks/frame_000000.png
+```
+
+Each mask must have exactly the source image resolution.  Pixel value is the
+class ID (`0` is normally unlabelled/background).  Grayscale PNG masks are
+preferred; 16-bit PNG is supported for more than 255 classes.
+
+Validate the model output before fusion:
+
+```powershell
+python .\segmentation\validate_mask_set.py `
+  --images .\data\scenes\images `
+  --masks .\model_output\masks
+```
+
+## Final export contract
+
+The later multi-view fusion stage writes `point_labels.npy`, a one-dimensional
+NumPy array with exactly 45,932,441 class IDs in the original
+`fused_dense.ply` point order.  Export it with a class-color map:
+
+```powershell
+python .\segmentation\export_labeled_ply.py `
+  --input .\data\fused_dense.ply `
+  --labels .\runs\segmentation\point_labels.npy `
+  --palette .\runs\segmentation\palette.json `
+  --output .\runs\segmentation\fused_dense_segmented.ply
+```
+
+`palette.json` maps class IDs to RGB values, for example:
+
+```json
+{"0": [50, 50, 50], "1": [230, 80, 80], "2": [80, 180, 90]}
+```
+
+The remaining implementation is the model-specific fusion adapter: it will
+read the model's masks, use COLMAP camera poses and visibility, and vote class
+scores onto each spatial tile.  Its input contract is now fixed, so it can be
+added as soon as the model's output format is known.
+
+## Road-scale point clouds
+
+The preparation step is streaming: it never loads the full cloud into memory
+or GPU memory.  It supports the current binary `PLY` input and future `LAS`,
+`LAZ`, and `COPC LAZ` inputs.  A `uint64` point ID is the stable identity for
+every label, so the same pipeline handles clouds far beyond 100 million points.
+
+For a long road, keep the source in COPC LAZ when possible, use a 1--2 metre
+tile size, and process one chunk/tile plus a small spatial halo at a time.  The
+generated manifest records every chunk's point-ID range and bounds, allowing a
+future fusion worker to skip camera views and tiles that do not overlap.
+
+Example for a future road cloud:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\segmentation\prepare_segmentation.ps1 `
+  -Cloud D:\road\survey.copc.laz `
+  -OutputDir D:\road\segmentation_cache `
+  -TileSize 2.0
+```
+
+Do not merge a road into one in-memory array during fusion.  Labels remain
+disk-backed and are written in the original `uint64` point-ID order; final PLY
+or LAZ export can then stream through the source once.
