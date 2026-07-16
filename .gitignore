@@ -1,0 +1,9 @@
+# Ignore scene export directory
+/export/scenes/
+
+# Ignore fused dense point cloud
+/export/fused_dense.ply
+
+# Ignore prebuilt COLMAP binaries
+/export/colmap_pipeline/colmap_bin/
+
