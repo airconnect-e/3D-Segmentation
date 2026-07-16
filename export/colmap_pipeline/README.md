@@ -26,6 +26,83 @@ python render_orbit.py "C:\my\workspace\dense\fused.ply" frames
 ffmpeg -framerate 30 -i frames\f_%05d.png -c:v libx264 -pix_fmt yuv420p flythrough.mp4
 ```
 
+### View sparse cloud and COLMAP cameras without Blender
+
+```powershell
+pip install open3d numpy
+python view_colmap_scene.py "..\..\data\scenes\sparse\0"
+```
+
+The viewer draws a sampled sparse point cloud, the full red camera trajectory,
+and blue camera frustums. It accepts the model directory directly, so use
+`sparse\0` for COLMAP 4.x output. Add `--summary` to check the model without
+opening a window; use `--camera-stride 1` to draw every camera frame.
+
+### Animate poses and points observed by each camera
+
+This uses the existing COLMAP SfM result, so **GLOMAP is not needed**. It moves
+a yellow camera frustum through the pose sequence. Green points are the sparse
+3D points whose COLMAP track contains the current image: this is the exact
+camera-to-point relationship used by SfM.
+
+```powershell
+pip install open3d numpy
+python animate_colmap_poses.py --model "..\..\data\scenes\sparse\0" --follow-camera
+```
+
+It plays all 992 poses at 12 fps by default. It starts in **fog-of-war** mode:
+background points stay hidden until the camera sequence observes them. The
+default is source-image RGB; add `--color-mode animation` only when a
+false-colour reveal-time palette is useful. `Space`
+pauses/plays, `N` advances one camera, `R` restarts the fog, `F` toggles the
+viewport following the current camera pose, `I`/`O` zooms the following view
+in/out, `C` returns to a bird's-eye view, and `U` flips the top/bottom
+direction. Add `--follow-camera` to start in the moving first-person view. Use `--fps 4` for a slower inspection,
+`--frame-stride 5` for a quicker overview, or `--show-all-points` to disable
+fog-of-war.
+
+`fused_dense.ply` is a later fusion output and does not retain an exact
+per-point source-camera ID. The background is therefore the sparse cloud; the
+animation does not falsely claim a dense point was created by only one image.
+
+To render true RGB samples from the dense PLY instead, add its path:
+
+```powershell
+python animate_colmap_poses.py --model "..\..\data\scenes\sparse\0" --dense-ply "..\..\data\fused_dense.ply" --follow-camera
+```
+
+This mode uses the actual PLY colours. Its fog-of-war is a camera-FOV
+approximation, because dense fusion has discarded the exact source-camera track
+for every dense point. A per-pixel z-buffer (the default `--dense-fog-bin 1`)
+opens only the nearest sampled surface at each pixel of the actual COLMAP
+camera. It also defaults to a `--dense-fog-radius 1.5` scene-unit limit around
+the current camera, so points far ahead do not appear just because the camera
+can see them. Set the radius to `0` to use pure FOV visibility, or increase it
+for a wider map. The green sparse overlay remains exact.
+
+### Render a smooth MP4 instead of watching live
+
+Install FFmpeg and ensure `ffmpeg` is on `PATH` (or run
+`pip install imageio-ffmpeg` for the bundled fallback), then render every
+COLMAP pose to PNG and encode a 30-fps H.264 video. Rendering can be slow, but
+playback is smooth. Keep the Open3D window open and unobscured while frames are
+captured.
+
+```powershell
+python animate_colmap_poses.py --model "..\..\data\scenes\sparse\0" --dense-ply "..\..\data\fused_dense.ply" --max-points 2000000 --render-video "..\..\runs\colmap_fog.mp4"
+```
+
+The matching `colmap_fog_frames/` directory is kept beside the MP4 so the
+video can be re-encoded without rendering again. Use `--render-crf 18`
+(default) for high quality, or lower it for a larger, higher-quality file.
+
+If rendering completed but encoding did not, reuse its available PNGs without
+loading the point cloud again:
+
+```powershell
+python animate_colmap_poses.py --model "..\..\data\scenes\sparse\0" --encode-frames "..\..\runs\colmap_fog_frames" --render-video "..\..\runs\colmap_fog.mp4"
+```
+
 ## Tuning (density / speed / quality)
 - `-MaxImageSize 1280` → raise to `1600`/`1920` for a **denser, sharper** cloud (much slower dense MVS).
 - `-MinNumPixels 2` → fusion filter. Lower = denser (noisier); COLMAP default is `5`.

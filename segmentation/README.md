@@ -38,6 +38,46 @@ Each mask must have exactly the source image resolution.  Pixel value is the
 class ID (`0` is normally unlabelled/background).  Grayscale PNG masks are
 preferred; 16-bit PNG is supported for more than 255 classes.
 
+## Model adapters: YOLO11m-seg and Mask2Former
+
+The fusion stage consumes the class-ID PNG contract above, independent of the
+model that created it. The included adapters normalise the two selected models.
+
+### YOLO11m-seg — instance segmentation
+
+Run Ultralytics prediction with `save_txt=True`, then convert its polygon
+labels. The adapter writes both a semantic class map and a per-image instance
+map. Instance IDs are local to a frame; later 3D fusion will associate them
+across views with geometry rather than trusting a 2D ID.
+
+```powershell
+python .\segmentation\normalize_yolo11_seg.py `
+  --images .\data\scenes\images `
+  --labels .\runs\yolo11m-seg\predict\labels `
+  --semantic-output .\runs\yolo11m-seg\masks\semantic `
+  --instance-output .\runs\yolo11m-seg\masks\instances
+```
+
+The default `--class-offset 1` reserves class ID `0` for background, because
+YOLO class IDs normally start at zero.
+
+### Mask2Former — semantic or panoptic segmentation
+
+Export a raw class-ID map for every image as PNG, or export raw logits / class
+IDs as `.npy`. The adapter converts logits to `argmax` class IDs and writes
+standard PNG masks:
+
+```powershell
+python .\segmentation\normalize_mask2former.py `
+  --images .\data\scenes\images `
+  --predictions .\runs\mask2former\semantic_raw `
+  --output .\runs\mask2former\masks
+```
+
+For Mask2Former panoptic output, use its semantic class map here and retain
+segment metadata for the later 3D instance-association step. Do not pass a
+coloured visualization PNG as a class map.
+
 Validate the model output before fusion:
 
 ```powershell

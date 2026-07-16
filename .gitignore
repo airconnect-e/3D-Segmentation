@@ -15,3 +15,13 @@
 /data/
 /export/scenes.zip
 
+# Python bytecode generated while running local tools
+__pycache__/
+*.py[cod]
+
+# Local Open3D/Windows screenshots and saved camera views
+/ScreenCapture_*.png
+/ScreenCamera_*.json
+/Thumbs.db
+.DS_Store
+
