@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ถนนบนแผนที่</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root { --bg: #17151a; --panel: rgba(28, 26, 32, 0.88); --text: #f2f1f4; --muted: #a9a6b0; --line: rgba(255, 255, 255, 0.14);
+    --red: #ff3b3b; --strip-w: min(520px, 44vw); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, "Segoe UI", "Noto Sans Thai", sans-serif; }
+  #map { position: fixed; inset: 0; background: #0f0e11; }
+  .panel { position: fixed; top: 16px; left: 16px; width: min(320px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
+    overflow: auto; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    backdrop-filter: blur(10px); z-index: 1000; }
+  h1 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .row label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  input[type=checkbox] { accent-color: #fff; width: 16px; height: 16px; margin: 0; }
+  .swatch { width: 16px; height: 4px; border-radius: 2px; display: inline-block; flex: none; }
+  .seg { display: inline-flex; padding: 3px; gap: 3px; border: 1px solid var(--line); border-radius: 10px; margin-top: 12px; }
+  .seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--text);
+    font: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.92); color: #111; font-weight: 600; }
+  .hint { margin: 12px 0 0; }
+  .legend { display: grid; gap: 5px; margin-top: 10px; font-size: 13px; }
+  .legend > span { display: flex; align-items: center; gap: 8px; }
+  .legend .muted { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .key { width: 22px; height: 6px; border-radius: 3px; display: inline-block; flex: none; }
+  .legend-note { margin: 6px 0 0; }
+  .clips { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+  .clips button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: 7px;
+    background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+  .clips button:hover, .clips button[aria-current="true"] { background: rgba(255, 255, 255, 0.1); }
+  .clips .muted { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .downloads { display: flex; gap: 6px; margin-top: 12px; }
+  .downloads button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06);
+    color: var(--text); font: inherit; cursor: pointer; }
+  .downloads button:hover { background: rgba(255, 255, 255, 0.16); }
+  .note { margin-top: 12px; }
+  .pin span { position: absolute; inset: 0; border-radius: 50%; background: #ffd60a; color: #111; display: flex;
+    align-items: center; justify-content: center; font-weight: 700; font-size: 13px; border: 2px solid #111;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+  .leaflet-container { font: inherit; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #1d1b21; color: var(--text); }
+  .leaflet-popup-content { margin: 10px 14px; font-size: 13px; line-height: 1.5; }
+  .leaflet-popup-content a { color: #8fd8ff; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+  .leaflet-tooltip { background: #1d1b21; color: var(--text); border: 1px solid var(--line); font-size: 12.5px; }
+  .leaflet-tooltip-top::before { border-top-color: #1d1b21; }
+  .leaflet-control-scale-line { background: rgba(28, 26, 32, 0.8); color: var(--text); border-color: var(--text); }
+
+  /* the road, upright: a strip of the top view along the line that was clicked */
+  .strip { position: fixed; top: 0; right: 0; bottom: 0; width: var(--strip-w); z-index: 1001; display: none;
+    flex-direction: column; background: #141317; border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(0, 0, 0, 0.35); }
+  .strip-open .strip { display: flex; }
+  .strip-open .leaflet-right { right: var(--strip-w); }
+  .strip-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .strip-head b { font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
+  .strip-head .grow { flex: 1; min-width: 0; }
+  #stripAt { font-variant-numeric: tabular-nums; }
+  .tools { display: flex; gap: 4px; }
+  .tools button { height: 30px; min-width: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.06); color: var(--text); font: inherit; cursor: pointer; }
+  .tools button:hover { background: rgba(255, 255, 255, 0.16); }
+  .tools button[aria-pressed="true"] { background: var(--red); border-color: transparent; color: #fff; font-weight: 600; }
+  .stage { position: relative; flex: 1; min-height: 0; }
+  #stripCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; outline: none; }
+  #stripCanvas.held { cursor: grabbing; }
+  .chip { position: absolute; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; font-size: 12px;
+    background: rgba(20, 19, 23, 0.78); border: 1px solid var(--line); color: var(--muted); pointer-events: none; white-space: nowrap; }
+  .chip.up { top: 10px; } .chip.down { bottom: 10px; }
+  @media (max-width: 700px) {
+    :root { --strip-w: 100vw; }
+    .strip { top: 38vh; border-left: 0; border-top: 1px solid var(--line); }
+    .strip-open .panel { display: none; }
+    .strip-open .leaflet-right { right: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <h1>ถนนบนแผนที่</h1>
+  <div class="muted" id="facts"></div>
+  <div class="seg" role="group" aria-label="แผนที่ฐาน">
+    <button type="button" data-base="osm" aria-pressed="true">แผนที่</button>
+    <button type="button" data-base="sat" aria-pressed="false">ดาวเทียม</button>
+  </div>
+  <p class="muted hint">คลิกที่เส้นเพื่อดูภาพถนนจากด้านบนตรงนั้น</p>
+  <div class="legend" id="legend"></div>
+  <p class="muted legend-note">สีบอกพื้นที่รอยแตกในแต่ละเมตรของถนน เฉลี่ยทีละ 3 ม.</p>
+  <ul class="clips" id="clips"></ul>
+  <div class="row"><label><input type="checkbox" id="pins"> หมุดหลุม</label></div>
+  <div class="downloads"><button type="button" id="gpx">ดาวน์โหลด GPX</button><button type="button" id="geojson">GeoJSON</button></div>
+  <p class="muted note" id="note"></p>
+</div>
+<aside class="strip" id="strip" aria-label="ภาพถนนจากด้านบน">
+  <div class="strip-head">
+    <div class="grow"><b id="stripTitle"></b><div class="muted" id="stripAt"></div></div>
+    <div class="tools">
+      <button type="button" id="stripCrack" aria-pressed="true" title="แสดงรอยแตก">รอยแตก</button>
+      <button type="button" id="zoomOut" title="ย่อ" aria-label="ย่อ">−</button>
+      <button type="button" id="zoomIn" title="ขยาย" aria-label="ขยาย">+</button>
+      <button type="button" id="stripClose" title="ปิด (Esc)" aria-label="ปิด">×</button>
+    </div>
+  </div>
+  <div class="stage">
+    <canvas id="stripCanvas" tabindex="0" aria-label="เลื่อนขึ้นเพื่อไปข้างหน้า เลื่อนลงเพื่อย้อนกลับ"></canvas>
+    <span class="chip up">▲ เลื่อนขึ้น ไปข้างหน้า</span>
+    <span class="chip down">▼ เลื่อนลง ย้อนกลับ · Ctrl + ล้อ ซูม</span>
+  </div>
+</aside>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+const C = __CONFIG__;
+document.getElementById("note").textContent = C.align
+  ? "วางตำแหน่งให้ตรงกับถนนใน OpenStreetMap และแผนที่ Esri ซึ่งสองแผนที่นี้ต่างกันเองราว 1–2 ม."
+  : "ตำแหน่งบนโลกอิง GPS มือถือ อาจคลาดได้ราว 10 ม.";
+
+// ---- the map
+const map = L.map("map", { zoomControl: false, maxZoom: 21, zoomSnap: 0.5 });
+L.control.zoom({ position: "topright" }).addTo(map);
+L.control.scale({ imperial: false, maxWidth: 160 }).addTo(map);
+// OpenStreetMap's and CARTO's own tiles are refused to a page opened from a file (it sends no referrer); Esri's are not
+const bases = {
+  osm: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxNativeZoom: 19, maxZoom: 21,
+    attribution: "Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS User Community" }),
+  sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+    maxNativeZoom: 19, maxZoom: 21,
+    attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community" }),
+};
+let base = bases.osm.addTo(map);
+document.querySelectorAll("[data-base]").forEach((b) => b.addEventListener("click", () => {
+  map.removeLayer(base); base = bases[b.dataset.base].addTo(map); base.bringToBack();
+  document.querySelectorAll("[data-base]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+}));
+
+// the map frame (x east, z south, metres; the picture's own) <-> lat/lon, through the correction onto the streets
+const RAD = Math.PI / 180, coslat = Math.cos(C.origin.lat * RAD);
+const al = C.align || { centre: [0, 0], dx: 0, dz: 0, turn_deg: 0, scale: 1 };
+const ct = Math.cos(al.turn_deg * RAD), st = Math.sin(al.turn_deg * RAD);
+function toLatLng(x, z) {
+  const qx = x - al.centre[0], qz = z - al.centre[1];
+  const x1 = al.centre[0] + al.scale * (ct * qx - st * qz) + al.dx, z1 = al.centre[1] + al.scale * (st * qx + ct * qz) + al.dz;
+  return L.latLng(C.origin.lat - z1 / C.R / RAD, C.origin.lon + x1 / (C.R * coslat) / RAD);
+}
+function toMap(ll) {
+  const x1 = (ll.lng - C.origin.lon) * RAD * C.R * coslat, z1 = -(ll.lat - C.origin.lat) * RAD * C.R;
+  const qx = (x1 - al.centre[0] - al.dx) / al.scale, qz = (z1 - al.centre[1] - al.dz) / al.scale;
+  return [al.centre[0] + ct * qx + st * qz, al.centre[1] - st * qx + ct * qz];
+}
+
+// ---- the road lines: one colour, and over it the stretches with cracks by how much; a wide invisible line over
+// each to click
+const LEVELS = [
+  { name: "ไม่พบหรือน้อย", colour: "#2f7de1", weight: 4.5 },
+  { name: "มีรอยแตก", colour: "#f59f00", weight: 6 },
+  { name: "รอยแตกมาก", colour: "#e03131", weight: 7 },
+];
+const SOME = 100, MANY = 1000; // cm² of crack in a metre of road
+const levelOf = (v) => v >= MANY ? 2 : v >= SOME ? 1 : 0;
+const lines = C.lines.map((l, i) => {
+  const n = l.xz.length, W = 8; // the way forward, over two metres, so the strip does not twitch
+  const T = l.xz.map((_, j) => {
+    const a = l.xz[Math.max(0, j - W)], b = l.xz[Math.min(n - 1, j + W)];
+    const dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1;
+    return [dx / d, dz / d];
+  });
+  // the crack area in each metre, over three metres, and its level
+  const avg = l.crack_cm2.map((_, j, a) => { const w = a.slice(Math.max(0, j - 1), j + 2); return w.reduce((x, y) => x + y, 0) / w.length; });
+  return { ...l, T, avg, level: avg.map(levelOf),
+    latlngs: l.xz.filter((_, j) => j % 2 === 0 || j === n - 1).map(([x, z]) => toLatLng(x, z)) };
+});
+{
+  const lv = lines.flatMap((l) => l.level), share = (k) => Math.round(100 * lv.filter((v) => v >= k).length / lv.length);
+  document.getElementById("facts").textContent = `ถนน ${lines.length} เส้น รวม ${Math.round(lines.reduce((a, l) => a + l.length_m, 0)).toLocaleString()} ม. `
+    + `· มีรอยแตก ${share(1)}% ของความยาว · รอยแตกมาก ${share(2)}%`;
+  document.getElementById("legend").innerHTML = LEVELS.map((v, i) => `<span><i class="key" style="background:${v.colour}"></i>${v.name}`
+    + `<span class="muted">${i === 0 ? `ต่ำกว่า ${SOME}` : i === 1 ? `${SOME}–${MANY.toLocaleString()}` : `${MANY.toLocaleString()} ขึ้นไป`} ตร.ซม./ม.</span></span>`).join("");
+}
+const all = L.latLngBounds(lines.flatMap((l) => l.latlngs));
+const list = document.getElementById("clips");
+for (const l of lines) {
+  L.polyline(l.latlngs, { color: "#000", weight: 9, opacity: 0.3, interactive: false }).addTo(map);
+  L.polyline(l.latlngs, { color: LEVELS[0].colour, weight: LEVELS[0].weight, opacity: 0.95, interactive: false }).addTo(map);
+  for (let i0 = 0, i = 1; i <= l.level.length; i++) {
+    if (i < l.level.length && l.level[i] === l.level[i0]) continue;
+    const lv = l.level[i0];
+    if (lv > 0) {
+      const j0 = Math.round(i0 / l.step), j1 = Math.min(l.xz.length - 1, Math.round(i / l.step));
+      const run = l.xz.slice(j0, j1 + 1).map(([x, z]) => toLatLng(x, z));
+      if (run.length > 1) L.polyline(run, { color: LEVELS[lv].colour, weight: LEVELS[lv].weight, opacity: 1, interactive: false }).addTo(map);
+    }
+    i0 = i;
+  }
+  const hit = L.polyline(l.latlngs, { color: "#000", weight: 24, opacity: 0 }).addTo(map);
+  hit.bindTooltip("", { sticky: true, direction: "top", offset: [0, -10] });
+  hit.on("mousemove", (e) => {
+    const s = nearest(l, toMap(e.latlng)), i = Math.min(l.avg.length - 1, Math.floor(s));
+    hit.setTooltipContent(`คลิป ${l.n} · ระยะ ${Math.round(s)} ม. · ${LEVELS[l.level[i]].name} `
+      + `(${Math.round(l.avg[i]).toLocaleString()} ตร.ซม./ม.)<br>คลิกเพื่อดูภาพถนนตรงนี้`);
+  });
+  hit.on("click", (e) => openStrip(l, nearest(l, toMap(e.latlng))));
+  const li = document.createElement("li"), b = document.createElement("button");
+  b.type = "button"; b.title = `ดูภาพถนนของคลิป ${l.n} ตั้งแต่ต้น`;
+  const cracked = Math.round(100 * l.level.filter((v) => v > 0).length / l.level.length);
+  b.innerHTML = `คลิป ${l.n}<span class="muted">${Math.round(l.length_m)} ม. · มีรอยแตก ${cracked}%</span>`;
+  b.onclick = () => { openStrip(l, 0); map.fitBounds(L.latLngBounds(l.latlngs), mapPad()); };
+  l.button = b; li.append(b); list.append(li);
+}
+/** The arc length along a line nearest to a point of the map frame. */
+function nearest(l, q) {
+  let best = 0, bd = Infinity;
+  for (let j = 0; j < l.xz.length - 1; j++) {
+    const a = l.xz[j], b = l.xz[j + 1], vx = b[0] - a[0], vz = b[1] - a[1], len2 = vx * vx + vz * vz || 1;
+    const r = Math.max(0, Math.min(1, ((q[0] - a[0]) * vx + (q[1] - a[1]) * vz) / len2));
+    const d = Math.hypot(a[0] + vx * r - q[0], a[1] + vz * r - q[1]);
+    if (d < bd) { bd = d; best = (j + r) * l.step; }
+  }
+  return best;
+}
+
+const pins = L.layerGroup();
+for (const f of C.geojson.features.filter((f) => f.properties.kind === "section")) {
+  const [lon, lat] = f.geometry.coordinates, n = f.properties.n;
+  L.marker([lat, lon], { icon: L.divIcon({ className: "pin", html: `<span>${n}</span>`, iconSize: [26, 26] }), title: `หลุม ${n}` })
+    .bindPopup(`<b>หลุม ${n}</b><br>${lat.toFixed(7)}, ${lon.toFixed(7)}<br>`
+      + `<a href="https://www.google.com/maps?q=${lat.toFixed(7)},${lon.toFixed(7)}" target="_blank" rel="noreferrer">เปิดใน Google Maps</a>`)
+    .addTo(pins);
+}
+document.getElementById("pins").onchange = (e) => e.target.checked ? pins.addTo(map) : map.removeLayer(pins);
+
+const stripWidth = () => document.body.classList.contains("strip-open") ? document.getElementById("strip").offsetWidth : 0;
+const mapPad = () => window.innerWidth > 700
+  ? { paddingTopLeft: [360, 40], paddingBottomRight: [stripWidth() + 40, 40] } : { padding: [20, 20] };
+map.fitBounds(all, mapPad());
+
+// ---- the strip: the top-view picture along a line, straightened, forward up. Drawn band by band: each band of the
+// line is near enough straight to be one affine transform of the picture's Deep Zoom tiles.
+const strip = { line: null, s: 0, k: 0, crack: true };
+const canvas = document.getElementById("stripCanvas"), ctx = canvas.getContext("2d");
+const have = {};
+for (const kind in C.have) { have[kind] = {}; for (const lv in C.have[kind]) have[kind][lv] = new Set(C.have[kind][lv]); }
+const imgs = new Map(); // url -> {im, ok}, the most recent
+function tileImage(url) {
+  let e = imgs.get(url);
+  if (e) { imgs.delete(url); imgs.set(url, e); return e.ok ? e.im : null; }
+  e = { im: new Image(), ok: false };
+  e.im.onload = () => { e.ok = true; redraw(); };
+  e.im.src = url; imgs.set(url, e);
+  if (imgs.size > 160) imgs.delete(imgs.keys().next().value);
+  return null;
+}
+let queued = 0;
+const redraw = () => { queued ||= requestAnimationFrame(() => { queued = 0; draw(); }); };
+/** Where a line is at arc length s, and its way forward; straight on past the ends. */
+function at(l, s) {
+  const last = l.xz.length - 1, f = s / l.step;
+  if (f <= 0 || f >= last) {
+    const j = f <= 0 ? 0 : last, T = l.T[j], over = (f <= 0 ? f : f - last) * l.step;
+    return { p: [l.xz[j][0] + T[0] * over, l.xz[j][1] + T[1] * over], T };
+  }
+  const j = Math.floor(f), r = f - j, a = l.xz[j], b = l.xz[j + 1], ta = l.T[j], tb = l.T[j + 1];
+  const tx = ta[0] + (tb[0] - ta[0]) * r, tz = ta[1] + (tb[1] - ta[1]) * r, d = Math.hypot(tx, tz) || 1;
+  return { p: [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r], T: [tx / d, tz / d] };
+}
+const fmtM = (m) => `${m.toFixed(m < 10 ? 1 : 0)} ม.`;
+const FONT = "600 12px system-ui, 'Segoe UI', 'Noto Sans Thai', sans-serif";
+const foot = L.polygon([], { color: "#fff", weight: 2, opacity: 0.95, fillColor: "#fff", fillOpacity: 0.22, interactive: false });
+const here = L.circleMarker([0, 0], { radius: 6, color: "#111", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false });
+
+function draw() {
+  const l = strip.line;
+  if (!l) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), Wc = canvas.clientWidth, Hc = canvas.clientHeight;
+  if (canvas.width !== Math.round(Wc * dpr) || canvas.height !== Math.round(Hc * dpr)) {
+    canvas.width = Math.round(Wc * dpr); canvas.height = Math.round(Hc * dpr);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#1b1a1f"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const k = strip.k, cx = Wc / 2, cy = Hc / 2, half = cx / k;
+  const sTop = strip.s + cy / k, sBot = strip.s - (Hc - cy) / k;
+  const band = Math.max(0.25, 10 / k);
+  const per = 1 / (k * C.res * dpr); // picture pixels to a device pixel
+  const drop = Math.max(0, Math.min(C.levels - 1, Math.floor(Math.log2(Math.max(1, per)))));
+  const level = C.levels - 1 - drop, f = 2 ** drop, S = C.tile, g = k * C.res * f * dpr;
+  const lastX = Math.ceil(Math.ceil(C.width / f) / S) - 1, lastY = Math.ceil(Math.ceil(C.height / f) / S) - 1;
+  ctx.imageSmoothingQuality = "high";
+  for (let s0 = Math.floor(sBot / band) * band; s0 < sTop; s0 += band) {
+    const mid = s0 + band / 2, { p, T } = at(l, mid), N = [-T[1], T[0]]; // N: to the right of forward
+    const yTop = cy - (s0 + band - strip.s) * k, yBot = cy - (s0 - strip.s) * k;
+    // picture level pixel (a, b) -> screen, through the map frame: q = (x0, z0) + res f (a, b);
+    // across = N.(q - p) to the right, along = T.(q - p) up
+    const ox = cx + k * (N[0] * (C.x0 - p[0]) + N[1] * (C.z0 - p[1]));
+    const oy = cy - k * (mid - strip.s) - k * (T[0] * (C.x0 - p[0]) + T[1] * (C.z0 - p[1]));
+    const xs = [], ys = [];
+    for (const a of [-band / 2 - 0.05, band / 2 + 0.05]) {
+      for (const b of [-half - 0.1, half + 0.1]) {
+        xs.push((p[0] + a * T[0] + b * N[0] - C.x0) / C.res / f); ys.push((p[1] + a * T[1] + b * N[1] - C.z0) / C.res / f);
+      }
+    }
+    const tx0 = Math.max(0, Math.floor(Math.min(...xs) / S)), tx1 = Math.min(lastX, Math.floor(Math.max(...xs) / S));
+    const ty0 = Math.max(0, Math.floor(Math.min(...ys) / S)), ty1 = Math.min(lastY, Math.floor(Math.max(...ys) / S));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath(); ctx.rect(0, Math.floor(yTop * dpr), canvas.width, Math.ceil(yBot * dpr) - Math.floor(yTop * dpr)); ctx.clip();
+    ctx.setTransform(g * N[0], -g * T[0], g * N[1], -g * T[1], ox * dpr, oy * dpr);
+    for (const kind of strip.crack ? ["photo", "crack"] : ["photo"]) {
+      const there = have[kind][level];
+      if (!there) continue;
+      for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+          if (!there.has(`${tx}_${ty}`)) continue;
+          const im = tileImage(`${C.roots[kind]}${level}/${tx}_${ty}.webp`);
+          // half a pixel over each edge, so turned neighbours meet without a seam
+          if (im) ctx.drawImage(im, tx * S - 0.5, ty * S - 0.5, im.width + 1, im.height + 1);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // the crack level of each metre, as a bar at the left; the distance along the line; its two ends; the sections on it
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let i = Math.max(0, Math.floor(sBot)); i <= Math.min(l.level.length - 1, Math.floor(sTop)); i++) {
+    const yA = cy - (i + 1 - strip.s) * k, yB = cy - (i - strip.s) * k;
+    ctx.fillStyle = LEVELS[l.level[i]].colour; ctx.fillRect(0, yA, 7, yB - yA);
+  }
+  ctx.font = FONT; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  const stepM = [1, 2, 5, 10, 20, 50, 100].find((m) => m * k >= 70) || 100;
+  for (let m = Math.max(0, Math.ceil(sBot / stepM) * stepM); m <= Math.min(l.length_m, sTop); m += stepM) {
+    const y = cy - (m - strip.s) * k;
+    ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(7, y); ctx.lineTo(19, y); ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(7, y); ctx.lineTo(19, y); ctx.stroke();
+    ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.strokeText(`${m} ม.`, 23, y);
+    ctx.fillStyle = "#fff"; ctx.fillText(`${m} ม.`, 23, y);
+  }
+  for (const [m, label] of [[0, "จุดเริ่มคลิป"], [l.length_m, "สุดคลิป"]]) {
+    const y = cy - (m - strip.s) * k;
+    if (y < -20 || y > Hc + 20) continue;
+    ctx.setLineDash([8, 6]); ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(Wc, y); ctx.stroke(); ctx.setLineDash([]);
+    const w = ctx.measureText(label).width + 16;
+    ctx.fillStyle = "rgba(20,19,23,0.85)"; ctx.fillRect(Wc - w - 10, y - 11, w, 22);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(label, Wc - 10 - w / 2, y); ctx.textAlign = "start";
+  }
+  for (const sec of l.sections) {
+    const x = cx + sec.t * k, y = cy - (sec.s - strip.s) * k;
+    if (y < -20 || y > Hc + 20 || x < -20 || x > Wc + 20) continue;
+    ctx.beginPath(); ctx.arc(x, y, 13, 0, 2 * Math.PI); ctx.fillStyle = "#ffd60a"; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
+    ctx.fillStyle = "#111"; ctx.font = "700 13px system-ui, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(String(sec.n), x, y + 0.5); ctx.textAlign = "start"; ctx.font = FONT;
+  }
+
+  const here_i = Math.min(l.level.length - 1, Math.floor(strip.s));
+  document.getElementById("stripAt").textContent = `ระยะ ${fmtM(strip.s)} จาก ${fmtM(l.length_m)} · ${LEVELS[l.level[here_i]].name} · กว้าง ${fmtM(2 * half)}`;
+  // on the map: what the strip shows, and where its middle is
+  const ring = [], lo = Math.max(sBot, -2), hi = Math.min(sTop, l.length_m + 2), n = Math.max(2, Math.ceil((hi - lo) / 0.5));
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= n; i++) {
+      const s = side < 0 ? lo + (hi - lo) * i / n : hi - (hi - lo) * i / n, { p, T } = at(l, s);
+      ring.push(toLatLng(p[0] - T[1] * half * side, p[1] + T[0] * half * side));
+    }
+  }
+  foot.setLatLngs(ring);
+  const centre = at(l, strip.s).p; here.setLatLng(toLatLng(centre[0], centre[1]));
+  keepInView();
+}
+/** The map follows the strip: its marker is kept out from under the strip and the panel. */
+function keepInView() {
+  const size = map.getSize(), pt = map.latLngToContainerPoint(here.getLatLng()), wide = window.innerWidth > 700;
+  const left = wide ? 360 : 20, right = size.x - stripWidth() - 40, bottom = wide ? size.y - 40 : size.y * 0.38 - 20;
+  if (pt.x < left || pt.x > right || pt.y < 40 || pt.y > bottom) {
+    map.panInside(here.getLatLng(), { paddingTopLeft: [left, 40], paddingBottomRight: [size.x - right, size.y - bottom], animate: false });
+  }
+}
+
+const kMin = 8, kMax = 2 / C.res; // from about 12 cm a pixel to half the picture's own 3 mm
+const clampS = (s) => Math.max(0, Math.min(strip.line.length_m, s));
+function zoomAt(factor, y) {
+  const cy = canvas.clientHeight / 2, sAt = strip.s + (cy - y) / strip.k;
+  strip.k = Math.max(kMin, Math.min(kMax, strip.k * factor));
+  strip.s = clampS(sAt - (cy - y) / strip.k);
+  redraw();
+}
+function openStrip(l, s) {
+  const first = !document.body.classList.contains("strip-open");
+  document.body.classList.add("strip-open");
+  strip.line = l; strip.s = Math.max(0, Math.min(l.length_m, s));
+  if (first || !strip.k) strip.k = Math.max(kMin, canvas.clientWidth / 10); // about 10 m across
+  for (const o of lines) o.button.setAttribute("aria-current", String(o === l));
+  document.getElementById("stripTitle").textContent = `คลิป ${l.n}`;
+  foot.addTo(map); here.addTo(map);
+  draw();
+  canvas.focus({ preventScroll: true });
+}
+function closeStrip() {
+  document.body.classList.remove("strip-open");
+  map.removeLayer(foot); map.removeLayer(here);
+  for (const o of lines) o.button.setAttribute("aria-current", "false");
+  strip.line = null;
+}
+canvas.addEventListener("wheel", (e) => {
+  if (!strip.line) return;
+  e.preventDefault();
+  const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * canvas.clientHeight : e.deltaY;
+  if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-dy * 0.002), e.offsetY);
+  else { strip.s = clampS(strip.s - dy / strip.k); redraw(); } // the wheel turned up (dy < 0): forward
+}, { passive: false });
+canvas.addEventListener("pointerdown", (e) => {
+  if (!strip.line) return;
+  canvas.setPointerCapture(e.pointerId); canvas.classList.add("held");
+  let lastY = e.clientY;
+  const move = (ev) => { strip.s = clampS(strip.s + (ev.clientY - lastY) / strip.k); lastY = ev.clientY; redraw(); };
+  const up = () => {
+    canvas.classList.remove("held");
+    canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up);
+  };
+  canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+});
+document.addEventListener("keydown", (e) => {
+  if (!strip.line) return;
+  const screen = canvas.clientHeight / strip.k;
+  const moves = { ArrowUp: 0.1, ArrowDown: -0.1, PageUp: 0.8, PageDown: -0.8 };
+  if (e.key in moves) { strip.s = clampS(strip.s + moves[e.key] * screen); redraw(); e.preventDefault(); }
+  else if (e.key === "+" || e.key === "=") zoomAt(1.5, canvas.clientHeight / 2);
+  else if (e.key === "-") zoomAt(1 / 1.5, canvas.clientHeight / 2);
+  else if (e.key === "Escape") closeStrip();
+});
+document.getElementById("zoomIn").onclick = () => zoomAt(1.5, canvas.clientHeight / 2);
+document.getElementById("zoomOut").onclick = () => zoomAt(1 / 1.5, canvas.clientHeight / 2);
+document.getElementById("stripClose").onclick = closeStrip;
+document.getElementById("stripCrack").onclick = (e) => {
+  strip.crack = !strip.crack; e.currentTarget.setAttribute("aria-pressed", String(strip.crack)); redraw();
+};
+window.addEventListener("resize", redraw);
+
+// ---- downloads, made here so they work from the folder as well as served
+const save = (text, name, type) => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+document.getElementById("gpx").onclick = () => save(C.gpx, "road_walk.gpx", "application/gpx+xml");
+document.getElementById("geojson").onclick = () => save(JSON.stringify(C.geojson), "road_walk.geojson", "application/geo+json");
+</script>
+</body>
+</html>

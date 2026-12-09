@@ -104,6 +104,7 @@ Do not rerun SfM unless the sparse reconstruction itself needs replacement.
 | `segmentation/` | Streaming preparation for current/future road point clouds | `segmentation/README.md` |
 | `export/colmap_pipeline/` | COLMAP pipeline, pose viewer, and animation/video tools | `export/colmap_pipeline/README.md` |
 | `asset_pipeline/` | Surface extraction, tiled cleanup, UV and PBR texture baking | `asset_pipeline/README.md` |
+| `road_2d/` | The walked road from above: orthophoto with cracks, zoomable top view with a ruler, map page | `road_2d/README.md` |
 
 ## Hardware constraints
 

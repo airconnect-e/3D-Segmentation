@@ -1,0 +1,118 @@
+# Road in 2D: top view, ruler and map
+
+The 2D part of the road walk: the five walk clips' road seen from straight
+above, with the cracks found on it, as
+
+- **a zoomable top view** (`ortho/viewer/index.html`): the whole road at
+  3 mm a pixel, a crack layer, the sections marked, and a ruler (click A and
+  B for the length);
+- **a map page** (`gpsmap/index.html`): each road as a line on a street map,
+  blue where there are few or no cracks, orange and red where there are many.
+  A click on a line opens the top view of that stretch as an upright strip;
+  the mouse wheel moves along the road.
+
+```text
+walk frames ──► crack_prob_frames.py ──► per-frame crack probability
+     │                                          │
+     └─ road model, road-map.json, road surface ┴► ortho_road.py ──► orthophoto tiles
+                                                                          │
+                                       ortho_pyramid.py ◄─────────────────┘
+                                             │
+                    ortho/viewer/ (pyramid + top view page)
+                                             │
+             gps_map.py ──► gpsmap/road.geojson ──► geo_align.py ──► geo-align.json
+                  ▲                                                      │
+                  └──────────────── gps_map.py --align ◄─────────────────┘
+                                             │
+                                  gpsmap/ (map page)
+```
+
+## Data: not in Git
+
+Everything here reads and writes a data folder outside the repository (on
+this machine `D:\3D-segmentation-data\road_walk`). The outputs are large: the
+orthophoto tiles are 757 MB and the viewer's pyramid 121 MB. Only the map
+page's own folder is small (3 MB), and it reads the pictures from the
+viewer's pyramid. Set the folder for the shell first:
+
+```powershell
+$env:ROAD_WALK = "D:\path\to\road_walk"
+Set-Location $env:ROAD_WALK
+$py = "$env:PROJECT_ROOT\.venv-depth\Scripts\python.exe"   # numpy, scipy, cv2, torch, pycolmap, requests
+$src = "$env:PROJECT_ROOT\road_2d"
+```
+
+What the data folder must already hold (made by the 3D steps of the road walk,
+whose scripts are not in this folder):
+
+| Path | What it is |
+|---|---|
+| `frames/`, `frames_manifest.csv` | the walk clips' frames and which clip and time each came from |
+| `colmap/zip/ba2/` | the road model: the SfM of the five walk clips |
+| `map/road-map.json` | the road model in metres on the Earth: `model_to_map`, origin lat/lon, sections (`locate_sections.py`) |
+| `map/road_surface_full.ply` | the road surface points (`export_road_surface.py`) |
+| `map/road_full.ply` | the road's full point cloud in the map frame (`export_road_cloud.py`) |
+
+The map frame is x east, y up, z south, in metres.
+
+## Steps
+
+```powershell
+# 1. crack probability for every frame (the crack_detector_1class_best model of the Road Crack 3D Segmentation repo)
+$env:CRACK_DETECTOR_PACKAGE = "D:\path\to\Road Crack 3D Segmentation\models\deepcrack\crack_detector_1class_best"
+& $py -I $src\crack_prob_frames.py frames ortho/crack_prob
+
+# 2. the orthophoto, in 2048 px tiles at 3 mm a pixel
+& $py -I $src\ortho_road.py --road colmap/zip/ba2 --map map/road-map.json --surface map/road_surface_full.ply `
+    --cloud map/road_full.ply --frames frames --prob ortho/crack_prob --manifest frames_manifest.csv `
+    --gains ortho/gains.json --out ortho/tiles --tile 2048
+
+# 3. the zoomable top view with the crack layer and the ruler
+& $py -I $src\ortho_pyramid.py ortho/tiles ortho/viewer --map map/road-map.json
+#    only the page again, after editing ortho_viewer.html:
+& $py -I $src\ortho_pyramid.py ortho/tiles ortho/viewer --map map/road-map.json --viewer-only
+
+# 4. the map page: first without a correction, fit the road to the streets, then again with it
+& $py -I $src\gps_map.py --road colmap/zip/ba2 --map map/road-map.json --manifest frames_manifest.csv `
+    --pyramid ortho/viewer --out gpsmap
+& $py -I $src\geo_align.py --map map/road-map.json --walks gpsmap/road.geojson --cache map/streets `
+    --out map/geo-align.json
+& $py -I $src\gps_map.py --road colmap/zip/ba2 --map map/road-map.json --manifest frames_manifest.csv `
+    --pyramid ortho/viewer --out gpsmap --align map/geo-align.json
+```
+
+`ortho_viewer.html` and `gps_map.html` are the pages' templates: the scripts
+fill in the numbers and write `index.html`. Keep each template next to its
+script.
+
+Both pages open straight from the folder (`file://`), with no server. They
+load their libraries from CDNs: OpenSeadragon 4.1.1 from cdnjs, and Leaflet
+1.9.4 from unpkg with SRI hashes. The map tiles are Esri's World_Street_Map and
+World_Imagery. OpenStreetMap's and CARTO's tile servers refuse pages opened
+from `file://`.
+
+## What the numbers rest on
+
+- **Scale.** The metres come from the phone being carried 1.5 m above the
+  road. Fitting the road to the streets with a free scale gives 1.0032, so
+  lengths measured with the ruler are good to about 0.3%.
+- **Place on the Earth.** `road-map.json`'s position came from the phone's
+  GPS fixes (about 11 m), which left the road turned and off by metres.
+  `geo_align.py` fits a shift and a turn to OpenStreetMap's street lines and
+  Esri's roads; the current fit is dx +1.33 m, dz −0.32 m and a turn of
+  −5.62°. Distance from the walks to OSM's street lines: median 2.31 m before,
+  0.31 m after (97.5% within 2 m).
+- **Crack colours on the map.** Crack area found within 5 m of the line, per
+  metre of road, averaged over 3 m. Thresholds: under 100 cm²/m blue,
+  100–1,000 cm²/m orange, 1,000 cm²/m and over red. These thresholds measure
+  the amount of cracking. They are not the Department of Highways' severity
+  levels, which go by crack width.
+
+## Known limits
+
+- The detector also marks some slab joints as cracks, so some orange stretches
+  are joints.
+- The strip view straightens the road along its line, so the edges of curved
+  stretches are slightly distorted.
+- `geo_align.py` downloads OpenStreetMap ways (Overpass API) and Esri tiles
+  once into `--cache`. The other scripts work offline.

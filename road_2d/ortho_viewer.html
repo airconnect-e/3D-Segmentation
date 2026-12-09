@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ถนนจากด้านบน</title>
+<style>
+  :root { --bg: #17151a; --panel: rgba(28, 26, 32, 0.86); --text: #f2f1f4; --muted: #a9a6b0; --line: rgba(255, 255, 255, 0.14); --red: #ff3b3b;
+    --cyan: #4cc9ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, "Segoe UI", "Noto Sans Thai", sans-serif; }
+  #map { position: fixed; inset: 0; }
+  .panel { position: fixed; top: 16px; left: 16px; width: min(320px, calc(100vw - 32px)); padding: 14px 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(10px); z-index: 5; }
+  h1 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .row label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  input[type=range] { flex: 1; accent-color: var(--red); }
+  input[type=checkbox] { accent-color: var(--red); width: 16px; height: 16px; }
+  .swatch { width: 14px; height: 4px; border-radius: 2px; background: var(--red); display: inline-block; }
+  .scale { position: fixed; left: 16px; bottom: 16px; z-index: 5; padding: 6px 10px 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+  .scale i { display: block; height: 6px; margin-top: 4px; border: 2px solid var(--text); border-top: 0; }
+  .north { position: fixed; right: 16px; top: 16px; z-index: 5; width: 44px; height: 44px; border-radius: 50%;
+    background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 1px; font-weight: 700; font-size: 11px; line-height: 1; }
+  .north::before { content: ""; border: 5px solid transparent; border-bottom: 8px solid var(--red); border-top: 0; }
+  .pin { width: 0; height: 0; overflow: visible; }
+  .pin span { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%; background: #ffd60a;
+    color: #111; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
+    border: 2px solid #111; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+  .pins-off .pin { display: none; }
+  .sections { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .sections button { min-width: 30px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06);
+    color: var(--text); cursor: pointer; font: inherit; }
+  .sections button:hover { background: rgba(255, 255, 255, 0.16); }
+  /* the ruler */
+  .tool { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06);
+    color: var(--text); cursor: pointer; font: inherit; display: inline-flex; align-items: center; gap: 7px; }
+  .tool:hover { background: rgba(255, 255, 255, 0.16); }
+  .tool[aria-pressed="true"] { background: var(--cyan); border-color: transparent; color: #04222c; font-weight: 650; }
+  .tool svg { width: 16px; height: 16px; }
+  #measure { font-variant-numeric: tabular-nums; }
+  .measuring #map .openseadragon-canvas { cursor: crosshair; }
+  .measuring .pin span { pointer-events: none; opacity: 0.55; }
+  .ruler { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .ruler line { stroke-linecap: round; }
+  .ruler .halo { stroke: rgba(0, 0, 0, 0.65); stroke-width: 6; }
+  .ruler .main { stroke: var(--cyan); stroke-width: 2.5; }
+  .ruler .main.preview { stroke-dasharray: 7 6; }
+  .ruler .end { pointer-events: all; cursor: grab; touch-action: none; }
+  .ruler .end.held { cursor: grabbing; }
+  .ruler .hit { fill: transparent; }
+  .ruler .dot { fill: #fff; stroke: #04222c; stroke-width: 2.5; }
+  .ruler text { fill: #04222c; font: 700 9px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .len { position: absolute; transform: translate(-50%, -50%); pointer-events: none; padding: 3px 9px; border-radius: 8px;
+    background: rgba(4, 30, 40, 0.92); border: 1px solid var(--cyan); color: #fff; font-weight: 650; font-size: 13.5px;
+    white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @media (max-width: 600px) { .panel { top: auto; bottom: 64px; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <h1>ถนนทั้งเส้นจากด้านบน</h1>
+  <div class="muted" id="facts"></div>
+  <div class="row"><label><input type="checkbox" id="crack" checked> <span class="swatch"></span> รอยแตก</label>
+    <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.8" aria-label="ความทึบของชั้นรอยแตก"></div>
+  <div class="row"><label><input type="checkbox" id="pins" checked> หมุดหลุม</label></div>
+  <div class="row">
+    <button type="button" class="tool" id="ruler" aria-pressed="false" title="วัดระยะ (Esc เพื่อล้าง)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <rect x="1.5" y="5" width="13" height="6" rx="1"/><path d="M4 5v2.5M6.5 5v1.5M9 5v2.5M11.5 5v1.5"/></svg>
+      ไม้บรรทัด</button>
+    <span id="measure" class="muted" aria-live="polite"></span>
+  </div>
+  <div class="sections" id="sections"></div>
+</div>
+<div class="north" title="ทิศเหนือ">N</div>
+<div class="scale"><span id="scaleText"></span><i id="scaleBar"></i></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
+<script>
+const C = __CONFIG__;
+const source = (kind) => ({
+  width: C.width, height: C.height, tileSize: C.tile, tileOverlap: 0, minLevel: 0, maxLevel: C.levels - 1,
+  getTileUrl: (level, x, y) => `${kind}/${level}/${x}_${y}.webp`,
+});
+document.getElementById("facts").textContent =
+  `ภาพจริงจาก 5 คลิปเดิน ฉายลงพื้น ความละเอียด ${(C.res * 1000).toFixed(0)} มม./พิกเซล · ถนน ${C.road_m2.toLocaleString()} ตร.ม. · รอยแตก ${C.crack_m2.toFixed(1)} ตร.ม.`;
+const viewer = OpenSeadragon({
+  id: "map", tileSources: source("photo"), showNavigationControl: false, maxZoomPixelRatio: 4,
+  visibilityRatio: 0.3, imageLoaderLimit: 8, immediateRender: false, blendTime: 0.1,
+  gestureSettingsMouse: { clickToZoom: false },
+});
+let crackItem = null;
+viewer.addHandler("open", () => {
+  viewer.addTiledImage({ tileSource: source("crack"), opacity: 0.8, success: (e) => { crackItem = e.item; } });
+  const base = viewer.world.getItemAt(0);
+  const list = document.getElementById("sections");
+  for (const s of C.sections.sort((a, b) => a.n - b.n)) {
+    const pin = document.createElement("div");
+    pin.className = "pin"; pin.title = `หลุม ${s.n}`;
+    const dot = document.createElement("span"); dot.textContent = s.n; pin.append(dot);
+    const at = base.imageToViewportCoordinates(s.x, s.y);
+    viewer.addOverlay({ element: pin, location: at });
+    const go = () => viewer.viewport.fitBounds(new OpenSeadragon.Rect(at.x - 0.012, at.y - 0.008, 0.024, 0.016));
+    new OpenSeadragon.MouseTracker({ element: pin, clickHandler: go });
+    const b = document.createElement("button"); b.textContent = s.n; b.title = `ไปที่หลุม ${s.n}`; b.onclick = go;
+    list.append(b);
+  }
+});
+document.getElementById("crack").onchange = (e) => crackItem && crackItem.setOpacity(e.target.checked ? +document.getElementById("opacity").value : 0);
+document.getElementById("opacity").oninput = (e) => { if (crackItem && document.getElementById("crack").checked) crackItem.setOpacity(+e.target.value); };
+document.getElementById("pins").onchange = (e) => document.body.classList.toggle("pins-off", !e.target.checked);
+// the scale bar: about 120 screen pixels, rounded to 1, 2 or 5 times a power of ten
+const scaleText = document.getElementById("scaleText"), scaleBar = document.getElementById("scaleBar");
+function scale() {
+  const item = viewer.world.getItemAt(0);
+  if (!item) return;
+  const screenPerImage = item.viewportToImageZoom(viewer.viewport.getZoom(true));
+  const metresPerScreen = C.res / screenPerImage;
+  const want = 120 * metresPerScreen;
+  const p = Math.pow(10, Math.floor(Math.log10(want)));
+  const nice = [1, 2, 5, 10].map((k) => k * p).filter((v) => v <= want).pop();
+  scaleBar.style.width = `${nice / metresPerScreen}px`;
+  scaleText.textContent = nice >= 1 ? `${nice} ม.` : nice >= 0.01 ? `${Math.round(nice * 100)} ซม.` : `${Math.round(nice * 1000)} มม.`;
+}
+viewer.addHandler("animation", scale); viewer.addHandler("open", () => setTimeout(scale, 50));
+
+// ---- the ruler: click a start (A) and an end (B). The length is along the ground as the map lies (plan distance),
+// in the map's metres. The ends can be dragged; a third click starts again; Esc clears, and Esc again puts it away.
+// Dragging the picture still pans it: only a click places an end.
+const rulerBtn = document.getElementById("ruler"), readout = document.getElementById("measure");
+const NS = "http://www.w3.org/2000/svg";
+const add = (parent, tag, attrs = {}) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.append(e);
+  return e;
+};
+const svg = document.createElementNS(NS, "svg"); svg.setAttribute("class", "ruler");
+const halo = add(svg, "line", { class: "halo" }), line = add(svg, "line", { class: "main" });
+const ends = ["A", "B"].map((name) => {
+  const g = add(svg, "g", { class: "end" });
+  add(g, "circle", { class: "hit", r: 18 }); add(g, "circle", { class: "dot", r: 8 });
+  add(g, "text").textContent = name;
+  return g;
+});
+const len = document.createElement("div"); len.className = "len";
+viewer.canvas.append(svg, len);
+let measuring = false, pts = [], hover = null;
+const fmt = (m) => m < 0.1 ? `${(m * 100).toFixed(1)} ซม.` : m < 1 ? `${Math.round(m * 100)} ซม.`
+  : m < 100 ? `${m.toFixed(2)} ม.` : `${m.toFixed(1)} ม.`;
+const toImage = (x, y) => {
+  const r = viewer.element.getBoundingClientRect();
+  return viewer.world.getItemAt(0).viewerElementToImageCoordinates(new OpenSeadragon.Point(x - r.left, y - r.top));
+};
+const show = (el, on) => { el.style.display = on ? "" : "none"; };
+function draw() {
+  const item = viewer.world.getItemAt(0);
+  const a = pts[0], b = pts[1] || (pts.length === 1 ? hover : null);
+  show(ends[0], !!a); show(ends[1], !!pts[1]); show(halo, !!b); show(line, !!b); show(len, !!b);
+  const m = a && b ? Math.hypot(b.x - a.x, b.y - a.y) * C.res : 0;
+  readout.textContent = !measuring ? "" : !a ? "คลิกจุด A" : !pts[1] ? "คลิกจุด B" : `ระยะ A–B ${fmt(m)}`;
+  if (!item || !a) return;
+  const pa = item.imageToViewerElementCoordinates(a);
+  ends[0].setAttribute("transform", `translate(${pa.x} ${pa.y})`);
+  if (!b) return;
+  const pb = item.imageToViewerElementCoordinates(b);
+  ends[1].setAttribute("transform", `translate(${pb.x} ${pb.y})`);
+  for (const l of [halo, line]) {
+    l.setAttribute("x1", pa.x); l.setAttribute("y1", pa.y); l.setAttribute("x2", pb.x); l.setAttribute("y2", pb.y);
+  }
+  line.classList.toggle("preview", !pts[1]);
+  len.textContent = fmt(m);
+  // the length beside the middle of the line, on the side that is up on the screen, clear of the line
+  const dx = pb.x - pa.x, dy = pb.y - pa.y, d = Math.hypot(dx, dy) || 1;
+  let nx = -dy / d, ny = dx / d;
+  if (ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; }
+  const off = 10 + Math.abs(nx) * len.offsetWidth / 2 + Math.abs(ny) * len.offsetHeight / 2;
+  len.style.left = `${(pa.x + pb.x) / 2 + nx * off}px`; len.style.top = `${(pa.y + pb.y) / 2 + ny * off}px`;
+}
+viewer.addHandler("update-viewport", draw);
+viewer.addHandler("canvas-click", (e) => {
+  if (!measuring || !e.quick) return;
+  e.preventDefaultAction = true;
+  const p = viewer.world.getItemAt(0).viewerElementToImageCoordinates(e.position);
+  pts = pts.length === 1 ? [pts[0], p] : [p];
+  hover = null; draw(); // after a new A, no line until the pointer moves
+});
+// with a mouse, the line follows the pointer from A until B is placed
+window.addEventListener("pointermove", (e) => {
+  if (!measuring || pts.length !== 1 || e.pointerType !== "mouse" || !viewer.canvas.contains(e.target)) return;
+  hover = toImage(e.clientX, e.clientY); draw();
+}, true);
+ends.forEach((g, i) => g.addEventListener("pointerdown", (e) => {
+  e.stopPropagation(); e.preventDefault(); // not a pan
+  g.setPointerCapture(e.pointerId); g.classList.add("held");
+  const move = (ev) => { pts[i] = toImage(ev.clientX, ev.clientY); if (pts.length === 1) hover = null; draw(); };
+  const up = () => {
+    g.classList.remove("held");
+    g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+  };
+  g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+}));
+function setRuler(on) {
+  measuring = on;
+  rulerBtn.setAttribute("aria-pressed", String(on));
+  document.body.classList.toggle("measuring", on);
+  if (!on) { pts = []; hover = null; }
+  draw();
+}
+rulerBtn.onclick = () => setRuler(!measuring);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !measuring) return;
+  if (pts.length) { pts = []; hover = null; draw(); } else setRuler(false);
+});
+draw();
+</script>
+</body>
+</html>
