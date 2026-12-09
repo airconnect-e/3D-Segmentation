@@ -27,3 +27,8 @@ __pycache__/
 /Thumbs.db
 .DS_Store
 
+
+# Model weights downloaded for local tools (e.g. LaMa for road_2d/inpaint_road.py, 208 MB)
+*.onnx
+*.pth
+*.ckpt

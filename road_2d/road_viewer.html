@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road Viewer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root { --navy: #0d2a63; --navy-2: #163b82; --ink: #13203a; --muted: #6b7486; --line: #e3e7ee; --bg: #f4f6fa;
+    --H: #e03131; --M: #f08c00; --L: #2f9e44; --none: #4b2be0; --card-l: 430px; --card-r: 345px; --head: 64px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; color: var(--ink); background: var(--bg);
+    font: 14px/1.45 "Segoe UI", system-ui, "Noto Sans Thai", sans-serif; }
+  button { font: inherit; color: inherit; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+  /* header */
+  header { position: fixed; inset: 0 0 auto 0; height: var(--head); background: var(--navy); color: #fff; display: flex;
+    align-items: center; gap: 18px; padding: 0 22px; z-index: 1100; box-shadow: 0 1px 0 rgba(255,255,255,0.06); }
+  .brand { display: flex; align-items: center; gap: 12px; padding-right: 18px; border-right: 1px solid rgba(255,255,255,0.14); }
+  .logo { width: 48px; height: 34px; border-radius: 7px; background: #fff; color: var(--navy); display: grid; place-items: center;
+    font: italic 800 16px/1 "Segoe UI", sans-serif; letter-spacing: -0.5px; }
+  .brand b { display: block; font-size: 17px; letter-spacing: 0.2px; }
+  .brand small { display: block; font: 600 10px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 3px; opacity: 0.75; }
+  nav { display: flex; gap: 6px; }
+  nav button { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 8px;
+    background: transparent; color: #dfe6f5; font-size: 16px; font-weight: 600; cursor: pointer; }
+  nav button:hover { background: rgba(255,255,255,0.1); }
+  nav button[aria-current="page"] { background: #fff; color: var(--navy); }
+  nav svg, .btn svg { width: 18px; height: 18px; flex: none; }
+  .spacer { flex: 1; }
+  .lang { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid rgba(255,255,255,0.25); border-radius: 8px; }
+  .lang button { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: #dfe6f5; cursor: pointer; font-weight: 600; }
+  .lang button[aria-pressed="true"] { background: #fff; color: var(--navy); }
+  .survey { text-align: right; line-height: 1.25; font-size: 12.5px; color: #c9d3ea; }
+  .survey b { color: #fff; font-size: 14px; }
+
+  /* map */
+  #map { position: fixed; top: var(--head); left: 0; right: 0; bottom: 0; background: #e9ecf1; }
+  .leaflet-container { font: inherit; }
+  .grey { filter: grayscale(1) brightness(1.06) contrast(0.92); }
+  .mapbtns { position: fixed; top: calc(var(--head) + 14px); right: 16px; z-index: 1000; display: grid; gap: 10px; justify-items: end; }
+  .has-sel .mapbtns { right: calc(var(--card-r) + 32px); }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line);
+    background: #fff; cursor: pointer; font-weight: 600; box-shadow: 0 2px 10px rgba(16,30,60,0.12); }
+  .btn:hover { background: #f3f5f9; }
+  .btn[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .leaflet-bottom.leaflet-right { transition: right 0.15s; }
+  .has-sel .leaflet-bottom.leaflet-right { right: calc(var(--card-r) + 16px); }
+  .has-sel .leaflet-bottom.leaflet-left { left: calc(var(--card-l) + 16px); }
+  .crackpin { width: 30px; height: 30px; border-radius: 50%; background: var(--H); border: 2px solid #fff; display: grid; place-items: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
+  .crackpin svg { width: 18px; height: 18px; }
+  .crackpin.on { outline: 3px solid var(--navy); }
+  .leaflet-tooltip { font-size: 12.5px; }
+
+  /* cards */
+  .card { position: fixed; z-index: 1000; background: #fff; border-radius: 14px; box-shadow: 0 6px 28px rgba(16,30,60,0.18); }
+  .summary { top: calc(var(--head) + 14px); left: 16px; width: 330px; padding: 16px 18px; }
+  .has-sel .summary { display: none; }
+  .summary h2 { margin: 0; font-size: 16px; }
+  .summary .muted { color: var(--muted); font-size: 12.5px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .kpis div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .kpis b { display: block; font-size: 20px; }
+  .kpis span { font-size: 11.5px; color: var(--muted); }
+  .legend { display: grid; gap: 6px; font-size: 13px; }
+  .legend span { display: flex; align-items: center; gap: 8px; }
+  .legend i { width: 24px; height: 6px; border-radius: 3px; flex: none; }
+  .legend em { margin-left: auto; color: var(--muted); font-style: normal; font-size: 12px; }
+  .hint { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
+
+  .left { top: calc(var(--head) + 14px); left: 16px; bottom: 16px; width: var(--card-l); display: none; flex-direction: column; overflow: hidden; }
+  .has-sel .left { display: flex; }
+  .left.wide { width: calc(100vw - var(--card-r) - 48px); }
+  .lhead { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
+  .back { border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; }
+  .back:hover { background: #f1f3f7; }
+  .count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sq { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: #fff; cursor: pointer; display: grid; place-items: center; }
+  .sq:hover { background: #f3f5f9; }
+  .sq svg { width: 16px; height: 16px; }
+  .sevbar { height: 4px; background: var(--none); }
+  .stage { position: relative; flex: 1; min-height: 0; background: #e6e9ef; }
+  #strip { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; outline: none; }
+  #strip.held { cursor: grabbing; }
+  .badge { position: absolute; top: 12px; right: 12px; padding: 4px 12px; border-radius: 7px; color: #fff; font-weight: 800; font-size: 14px;
+    letter-spacing: 0.5px; background: var(--none); pointer-events: none; }
+  .imgbtns { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; gap: 8px; }
+  .imgbtns button { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+  .imgbtns button[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .imgbtns svg { width: 15px; height: 15px; }
+
+  .right { top: calc(var(--head) + 14px); right: 16px; width: var(--card-r); padding: 18px; display: none; max-height: calc(100vh - var(--head) - 30px); overflow: auto; }
+  .has-sel .right { display: block; }
+  .toprow { display: flex; justify-content: space-between; align-items: flex-start; }
+  .lbl { color: var(--muted); font-size: 13px; }
+  .big { font-size: 42px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; }
+  .big small { font-size: 16px; color: var(--muted); font-weight: 600; letter-spacing: 0; margin-left: 4px; }
+  .chain { text-align: right; }
+  .chain b { display: block; font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chain span { font-size: 11px; color: var(--muted); }
+  .bar { position: relative; height: 8px; border-radius: 4px; background: #eef0f4; margin: 18px 0 6px; }
+  .bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+  .bar .knob { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--H); }
+  .ticks { position: relative; height: 14px; font: 10.5px ui-monospace, Consolas, monospace; color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+  .ticks span:first-child { transform: none; } .ticks span:last-child { transform: translateX(-100%); }
+  .box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 16px; }
+  .coordhead { display: flex; align-items: center; gap: 6px; }
+  .coordhead .lbl { flex: 1; }
+  .mini { height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: 12.5px;
+    text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; }
+  .mini:hover { background: #f3f5f9; }
+  .coords { margin-top: 8px; font-size: 13.5px; }
+  .when { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .grid2 .box { margin: 0; }
+  .val { font-size: 19px; font-weight: 700; margin-top: 4px; }
+  .val small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 3px; }
+  .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .hml { font: 600 11.5px ui-monospace, Consolas, monospace; margin-top: 2px; }
+  .pid { margin-top: 14px; font-size: 11.5px; color: var(--muted); }
+
+  /* repair list */
+  #listView { position: fixed; top: var(--head); left: 0; right: 0; bottom: 0; background: var(--bg); z-index: 1050; overflow: auto; padding: 24px 28px; display: none; }
+  .list-open #listView { display: block; }
+  #listView h2 { margin: 0 0 4px; font-size: 20px; }
+  .chips { display: flex; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
+  .chips button { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-weight: 600; }
+  .chips button[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(16,30,60,0.08); }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th { background: #f8f9fc; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #f8f9fc; }
+  td.num, th.num { text-align: right; }
+  .tag { display: inline-block; min-width: 64px; text-align: center; padding: 2px 8px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 12px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #13203a; color: #fff; padding: 8px 16px; border-radius: 8px;
+    z-index: 1200; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 900px) {
+    :root { --card-l: calc(100vw - 32px); --card-r: calc(100vw - 32px); }
+    .survey, .brand small { display: none; }
+    .right { top: auto; bottom: 16px; max-height: 40vh; }
+    .left { bottom: calc(40vh + 30px); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">RV</div><div><b>Road Viewer</b><small>INSPECTION · 2D</small></div></div>
+  <nav>
+    <button type="button" id="navMap" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-t="map"></span></button>
+    <button type="button" id="navList"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg><span data-t="repair"></span></button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="survey" id="survey"></div>
+  <div class="lang" role="group" aria-label="Language">
+    <button type="button" data-lang="th" aria-pressed="true">ไทย</button><button type="button" data-lang="en" aria-pressed="false">EN</button>
+  </div>
+</header>
+
+<div id="map"></div>
+<div class="mapbtns">
+  <button type="button" class="btn" id="satBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span data-t="satellite"></span></button>
+  <button type="button" class="btn" id="unsBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20L9 4M15 4l4 16" stroke-dasharray="3 3"/></svg><span data-t="unsurveyed"></span></button>
+</div>
+
+<section class="card summary" id="summary">
+  <h2 data-t="surveyTitle"></h2>
+  <div class="muted" id="sumFacts"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="legend" id="legend"></div>
+  <p class="hint" data-t="hint"></p>
+</section>
+
+<section class="card left" id="left" aria-label="Top view">
+  <div class="lhead">
+    <button type="button" class="back" id="back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg><span data-t="thisRun"></span></button>
+    <span class="count" id="count"></span>
+    <button type="button" class="sq" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" class="sq" id="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="sq" id="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="sevbar" id="sevbar"></div>
+  <div class="stage">
+    <canvas id="strip" tabindex="0"></canvas>
+    <span class="badge" id="badge"></span>
+    <div class="imgbtns">
+      <button type="button" id="fullBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M11 8v6M8 11h6"/></svg><span data-t="fullImage"></span></button>
+      <button type="button" id="fillBtn" aria-pressed="true" hidden><span data-t="filled"></span></button>
+      <button type="button" id="origBtn" aria-pressed="false"><span data-t="original"></span></button>
+    </div>
+  </div>
+</section>
+
+<section class="card right" id="right">
+  <div class="toprow">
+    <div><div class="lbl" data-t="maxWidth"></div><div class="big" id="maxW"></div></div>
+    <div class="chain"><div class="lbl" data-t="chainage"></div><b id="chain"></b><span data-t="chainNote"></span></div>
+  </div>
+  <div class="bar"><div class="fill" id="barFill"></div><div class="knob" id="knob"></div></div>
+  <div class="ticks" id="ticks"></div>
+  <div class="box">
+    <div class="coordhead"><span class="lbl" data-t="coords"></span><button type="button" class="mini" id="copy" data-t="copy"></button><a class="mini" id="gmaps" target="_blank" rel="noreferrer">Google Maps ↗</a></div>
+    <div class="coords mono" id="coords"></div>
+    <div class="when" id="when"></div>
+  </div>
+  <div class="grid2">
+    <div class="box"><div class="lbl" data-t="cracks"></div><div class="val" id="nCracks"></div><div class="hml" id="hml"></div></div>
+    <div class="box"><div class="lbl" data-t="totalLength"></div><div class="val" id="totLen"></div><div class="sub" id="density"></div></div>
+    <div class="box"><div class="lbl" data-t="crackArea"></div><div class="val" id="area"></div><div class="sub" id="areaNote"></div></div>
+    <div class="box"><div class="lbl" data-t="roadWidth"></div><div class="val" id="roadW"></div><div class="sub" id="roadNote"></div></div>
+  </div>
+  <div class="pid mono" id="pid"></div>
+</section>
+
+<section id="listView">
+  <h2 data-t="repairTitle"></h2>
+  <div class="lbl" id="listNote"></div>
+  <div class="chips" id="chips"></div>
+  <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+</section>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+const C = __CONFIG__;
+const $ = (id) => document.getElementById(id);
+
+// ---- words, in Thai and English
+const WORDS = {
+  th: { map: "แผนที่", repair: "รายการซ่อม", satellite: "ดาวเทียม", unsurveyed: "ยังไม่สำรวจ", surveyTitle: "การสำรวจถนน",
+    hint: "คลิกที่เส้นหรือหมุดเพื่อดูภาพถนนจากด้านบน เต็มความกว้างถนน", thisRun: "การสำรวจนี้", fullImage: "ขยายภาพ",
+    original: "ภาพต้นฉบับ", filled: "เติมถนน (LaMa)", maxWidth: "ความกว้างสูงสุด", chainage: "Chainage", chainNote: "กม.+ม. จากจุดเริ่มคลิป",
+    coords: "พิกัด", copy: "คัดลอก", copied: "คัดลอกพิกัดแล้ว", cracks: "รอยแตก", crackUnit: "รอย", totalLength: "ความยาวรวม",
+    crackArea: "พื้นที่รอยแตก", roadWidth: "ความกว้างถนน", repairTitle: "รายการซ่อม",
+    none: "ไม่พบ", sevName: ["ไม่พบ", "LOW", "MEDIUM", "HIGH"], all: "ทั้งหมด", clip: "คลิป", panels: "ช่วง",
+    km: "ระยะสำรวจ", panelsH: "ช่วงระดับ H", panelsM: "ช่วงระดับ M", view: "ดู",
+    colId: "รหัส", colClip: "คลิป", colChain: "Chainage", colSev: "ระดับ", colCracks: "รอยแตก H·M·L", colLen: "ยาว (ม.)",
+    colMax: "กว้างสุด (มม.)", colDen: "M+H ม./ตร.ม.", colArea: "พื้นที่ (ตร.ซม.)",
+    legendNone: "ไม่พบหรือระดับ L", legendM: "ระดับ M", legendH: "ระดับ H",
+    unsLoading: "กำลังโหลดถนนจาก OpenStreetMap…", unsFail: "โหลดถนนจาก OpenStreetMap ไม่ได้", unsNone: "ไม่พบถนนที่ยังไม่สำรวจในบริเวณนี้" },
+  en: { map: "Map", repair: "Repair list", satellite: "Satellite", unsurveyed: "Unsurveyed", surveyTitle: "Road survey",
+    hint: "Click a line or a pin to see the road from above, its full width", thisRun: "This run", fullImage: "Open full image",
+    original: "Original image", filled: "Inpainted (LaMa)", maxWidth: "Max width", chainage: "Chainage", chainNote: "km+m from the clip's start",
+    coords: "Coordinates", copy: "Copy", copied: "Coordinates copied", cracks: "Cracks", crackUnit: "cracks", totalLength: "Total length",
+    crackArea: "Crack area", roadWidth: "Road width", repairTitle: "Repair list",
+    none: "None", sevName: ["NONE", "LOW", "MEDIUM", "HIGH"], all: "All", clip: "Clip", panels: "panels",
+    km: "Surveyed", panelsH: "H panels", panelsM: "M panels", view: "View",
+    colId: "ID", colClip: "Clip", colChain: "Chainage", colSev: "Severity", colCracks: "Cracks H·M·L", colLen: "Length (m)",
+    colMax: "Max width (mm)", colDen: "M+H m/m²", colArea: "Area (cm²)",
+    legendNone: "None or L", legendM: "Severity M", legendH: "Severity H",
+    unsLoading: "Loading streets from OpenStreetMap…", unsFail: "Could not load streets from OpenStreetMap", unsNone: "No unsurveyed streets nearby" },
+};
+let lang = localStorage.getItem("rv-lang") || "th";
+const w = (k) => WORDS[lang][k];
+const SEVC = ["var(--none)", "var(--L)", "var(--M)", "var(--H)"];
+const SEVHEX = ["#4b2be0", "#2f9e44", "#f08c00", "#e03131"];
+const LINEC = (sev) => sev >= 3 ? SEVHEX[3] : sev === 2 ? SEVHEX[2] : SEVHEX[0];
+const fmt = (v, d = 0) => Number(v).toLocaleString(lang === "th" ? "th-TH" : "en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+const chainage = (m) => `${Math.floor(m / 1000)}+${String(Math.floor(m % 1000)).padStart(3, "0")}`;
+const dateText = (d) => d ? `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : "";
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 1800); }
+
+// ---- the map
+const map = L.map("map", { zoomControl: false, maxZoom: 21, zoomSnap: 0.5 });
+L.control.zoom({ position: "bottomright" }).addTo(map);
+L.control.scale({ imperial: false, maxWidth: 140, position: "bottomleft" }).addTo(map);
+// Esri's tiles work from a page opened as a file; OpenStreetMap's and CARTO's refuse it (no referrer)
+const esri = (name, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`,
+  { maxNativeZoom: 19, maxZoom: 21, ...o });
+// Esri's grey canvas has tiles to zoom 16 only, so it blurs close in; its street map goes to 19, made grey here
+const bases = {
+  light: esri("World_Street_Map", { className: "grey", attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }),
+  sat: esri("World_Imagery", { attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
+};
+let base = bases.light.addTo(map);
+$("satBtn").onclick = (e) => {
+  const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+  map.removeLayer(base); base = (on ? bases.sat : bases.light).addTo(map);
+  e.currentTarget.setAttribute("aria-pressed", String(on));
+};
+
+// the map frame (x east, z south, metres) <-> lat/lon, through the correction onto the streets
+const RAD = Math.PI / 180, coslat = Math.cos(C.origin.lat * RAD);
+const al = C.align || { centre: [0, 0], dx: 0, dz: 0, turn_deg: 0, scale: 1 };
+const ct = Math.cos(al.turn_deg * RAD), st = Math.sin(al.turn_deg * RAD);
+function toLatLng(x, z) {
+  const qx = x - al.centre[0], qz = z - al.centre[1];
+  const x1 = al.centre[0] + al.scale * (ct * qx - st * qz) + al.dx, z1 = al.centre[1] + al.scale * (st * qx + ct * qz) + al.dz;
+  return L.latLng(C.origin.lat - z1 / C.R / RAD, C.origin.lon + x1 / (C.R * coslat) / RAD);
+}
+function toMap(ll) {
+  const x1 = (ll.lng - C.origin.lon) * RAD * C.R * coslat, z1 = -(ll.lat - C.origin.lat) * RAD * C.R;
+  const qx = (x1 - al.centre[0] - al.dx) / al.scale, qz = (z1 - al.centre[1] - al.dz) / al.scale;
+  return [al.centre[0] + ct * qx + st * qz, al.centre[1] - st * qx + ct * qz];
+}
+
+// ---- lines and panels
+const PL = C.panel_m, panels = C.panels;
+const lines = C.lines.map((l, i) => {
+  const n = l.xz.length, Wd = 8; // the way forward over two metres, so the picture does not twitch
+  const T = l.xz.map((_, j) => {
+    const a = l.xz[Math.max(0, j - Wd)], b = l.xz[Math.min(n - 1, j + Wd)];
+    const dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1;
+    return [dx / d, dz / d];
+  });
+  const first = panels.findIndex((p) => p.line === i);
+  return { ...l, i, T, first, count: panels.filter((p) => p.line === i).length,
+    clipInfo: C.clips.find((c) => c.clip === l.clip) || C.clips[i],
+    latlngs: l.xz.filter((_, j) => j % 2 === 0 || j === n - 1).map(([x, z]) => toLatLng(x, z)) };
+});
+const slice = (l, s0, s1) => {
+  const j0 = Math.max(0, Math.round(s0 / l.step)), j1 = Math.min(l.xz.length - 1, Math.round(s1 / l.step));
+  return l.xz.slice(j0, j1 + 1).map(([x, z]) => toLatLng(x, z));
+};
+const lineLayer = L.layerGroup().addTo(map), pinLayer = L.layerGroup().addTo(map);
+const pins = [];
+const CRACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l4 3-2 4 5 2 1 4M12 21l3-5 4 1M20 5l-5 4 2 3"/></svg>';
+for (const l of lines) {
+  L.polyline(l.latlngs, { color: "#fff", weight: 10, opacity: 0.9, interactive: false }).addTo(lineLayer);
+  L.polyline(l.latlngs, { color: SEVHEX[0], weight: 6, opacity: 1, interactive: false }).addTo(lineLayer);
+  for (let k = 0; k < l.count; k++) {
+    const p = panels[l.first + k];
+    if (p.sev >= 2) L.polyline(slice(l, p.s0, p.s1), { color: LINEC(p.sev), weight: 6, opacity: 1, interactive: false }).addTo(lineLayer);
+  }
+  const hit = L.polyline(l.latlngs, { color: "#000", weight: 26, opacity: 0 }).addTo(lineLayer);
+  hit.bindTooltip("", { sticky: true, direction: "top", offset: [0, -10] });
+  hit.on("mousemove", (e) => {
+    const p = panelAt(l, nearest(l, toMap(e.latlng)));
+    hit.setTooltipContent(`${w("clip")} ${l.n} · ${chainage((p.s0 + p.s1) / 2)} · <b style="color:${SEVHEX[p.sev]}">${w("sevName")[p.sev]}</b>`
+      + ` · ${p.cracks} ${w("crackUnit")}`);
+  });
+  hit.on("click", (e) => { const s = nearest(l, toMap(e.latlng)); select(panelIndex(l, s), s); });
+}
+panels.forEach((p, i) => {
+  if (p.sev < 3) return;
+  const m = L.marker(toLatLng(p.at[0], p.at[1]), { icon: L.divIcon({ className: "", html: `<div class="crackpin">${CRACK_ICON}</div>`, iconSize: [30, 30] }),
+    title: p.id, riseOnHover: true }).addTo(pinLayer);
+  m.on("click", () => select(i));
+  pins[i] = m;
+});
+function nearest(l, q) {
+  let best = 0, bd = Infinity;
+  for (let j = 0; j < l.xz.length - 1; j++) {
+    const a = l.xz[j], b = l.xz[j + 1], vx = b[0] - a[0], vz = b[1] - a[1], len2 = vx * vx + vz * vz || 1;
+    const r = Math.max(0, Math.min(1, ((q[0] - a[0]) * vx + (q[1] - a[1]) * vz) / len2));
+    const d = Math.hypot(a[0] + vx * r - q[0], a[1] + vz * r - q[1]);
+    if (d < bd) { bd = d; best = (j + r) * l.step; }
+  }
+  return best;
+}
+const panelIndex = (l, s) => l.first + Math.max(0, Math.min(l.count - 1, Math.floor(s / PL)));
+const panelAt = (l, s) => panels[panelIndex(l, s)];
+const all = L.latLngBounds(lines.flatMap((l) => l.latlngs));
+const pad = () => window.innerWidth > 900
+  ? { paddingTopLeft: [document.body.classList.contains("has-sel") ? 470 : 370, 40], paddingBottomRight: [document.body.classList.contains("has-sel") ? 390 : 60, 40] }
+  : { padding: [20, 20] };
+map.fitBounds(all, pad());
+
+// ---- unsurveyed: OpenStreetMap's streets near the survey that no line runs along
+const unsLayer = L.layerGroup();
+let unsLoaded = false;
+$("unsBtn").onclick = async (e) => {
+  const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true";
+  b.setAttribute("aria-pressed", String(on));
+  if (!on) { map.removeLayer(unsLayer); return; }
+  unsLayer.addTo(map);
+  if (unsLoaded) return;
+  toast(w("unsLoading"));
+  const bb = all.pad(0.6), q = `[out:json][timeout:25];way["highway"~"^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"]`
+    + `(${bb.getSouth()},${bb.getWest()},${bb.getNorth()},${bb.getEast()});out geom;`;
+  try {
+    const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q) });
+    const data = await r.json();
+    const pts = lines.flatMap((l) => l.xz.filter((_, j) => j % 4 === 0));
+    const far = (ll) => { const [x, z] = toMap(ll); return pts.every((p) => Math.hypot(p[0] - x, p[1] - z) > 12); };
+    let n = 0;
+    for (const way of data.elements || []) {
+      let run = [];
+      const flush = () => { if (run.length > 1) { L.polyline(run, { color: "#7b8494", weight: 4, dashArray: "6 7", opacity: 0.9, interactive: false }).addTo(unsLayer); n++; } run = []; };
+      for (const g of way.geometry || []) { const ll = L.latLng(g.lat, g.lon); if (far(ll)) run.push(ll); else flush(); }
+      flush();
+    }
+    unsLoaded = true;
+    if (!n) toast(w("unsNone"));
+  } catch (err) { toast(w("unsFail")); b.setAttribute("aria-pressed", "false"); map.removeLayer(unsLayer); }
+};
+
+// ---- the top view: the picture along a line, straightened, forward up, full width; drawn band by band, each
+// band one affine transform of the Deep Zoom tiles
+const view = { line: null, s: 0, k: 0, t: 0, crack: true, fill: true, cur: -1 };
+const canvas = $("strip"), ctx = canvas.getContext("2d");
+const have = {};
+for (const kind in C.have) { have[kind] = {}; for (const lv in C.have[kind]) have[kind][lv] = new Set(C.have[kind][lv]); }
+const imgs = new Map();
+function tileImage(url) {
+  let e = imgs.get(url);
+  if (e) { imgs.delete(url); imgs.set(url, e); return e.ok ? e.im : null; }
+  e = { im: new Image(), ok: false };
+  e.im.src = url; imgs.set(url, e);
+  // decoded off the drawing (an ImageBitmap), so the first frame that draws it does not stall
+  e.im.onload = () => {
+    const done = (bm) => { if (bm) e.im = bm; e.ok = true; redraw(); };
+    window.createImageBitmap ? createImageBitmap(e.im).then(done, () => done(null)) : done(null);
+  };
+  if (imgs.size > 700) imgs.delete(imgs.keys().next().value);
+  return null;
+}
+let queued = 0;
+const redraw = () => { queued ||= requestAnimationFrame(() => { queued = 0; draw(); }); };
+function at(l, s) {
+  const last = l.xz.length - 1, f = s / l.step;
+  if (f <= 0 || f >= last) {
+    const j = f <= 0 ? 0 : last, T = l.T[j], over = (f <= 0 ? f : f - last) * l.step;
+    return { p: [l.xz[j][0] + T[0] * over, l.xz[j][1] + T[1] * over], T };
+  }
+  const j = Math.floor(f), r = f - j, a = l.xz[j], b = l.xz[j + 1], ta = l.T[j], tb = l.T[j + 1];
+  const tx = ta[0] + (tb[0] - ta[0]) * r, tz = ta[1] + (tb[1] - ta[1]) * r, d = Math.hypot(tx, tz) || 1;
+  return { p: [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r], T: [tx / d, tz / d] };
+}
+const foot = L.polygon([], { color: "#0d2a63", weight: 3, opacity: 1, fillColor: "#ffffff", fillOpacity: 0.35, interactive: false });
+
+/** The fill where the road was not seen (a car stood there, or no view reached): grey, hatched. */
+let hatchPat = null;
+function hatch() {
+  if (hatchPat) return hatchPat;
+  const c = document.createElement("canvas"); c.width = c.height = 12;
+  const g = c.getContext("2d"); g.fillStyle = "#6b6f77"; g.fillRect(0, 0, 12, 12);
+  g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 2; g.beginPath(); g.moveTo(-3, 15); g.lineTo(15, -3); g.moveTo(-3, 3); g.lineTo(3, -3); g.moveTo(9, 15); g.lineTo(15, 9); g.stroke();
+  return (hatchPat = ctx.createPattern(c, "repeat"));
+}
+/** A level of the pyramid, by how many halvings below full resolution. */
+function levelOf(drop) {
+  const f = 2 ** drop;
+  return { level: C.levels - 1 - drop, f, lastX: Math.ceil(Math.ceil(C.width / f) / C.tile) - 1, lastY: Math.ceil(Math.ceil(C.height / f) / C.tile) - 1 };
+}
+function draw() {
+  const l = view.line;
+  if (!l) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), Wc = canvas.clientWidth, Hc = canvas.clientHeight;
+  if (!Wc || !Hc) return;
+  if (canvas.width !== Math.round(Wc * dpr) || canvas.height !== Math.round(Hc * dpr)) {
+    canvas.width = Math.round(Wc * dpr); canvas.height = Math.round(Hc * dpr);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#e6e9ef"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const k = view.k, cx = Wc / 2, cy = Hc / 2, half = cx / k;
+  const sTop = view.s + cy / k, sBot = view.s - (Hc - cy) / k;
+  const band = Math.max(0.25, 10 / k);
+  const per = 1 / (k * C.res * dpr);
+  const drop = Math.max(0, Math.min(C.levels - 1, Math.floor(Math.log2(Math.max(1, per)))));
+  const S = C.tile, kinds = ["photo", ...(view.fill && have.fill ? ["fill"] : []), ...(view.crack ? ["crack"] : [])];
+  const fine = levelOf(drop), coarse = levelOf(Math.min(C.levels - 1, drop + 2));
+  ctx.imageSmoothingQuality = "high";
+  for (let s0 = Math.floor(sBot / band) * band; s0 < sTop; s0 += band) {
+    const mid = s0 + band / 2, r = at(l, mid), T = r.T, N = [-T[1], T[0]];
+    const p = [r.p[0] + N[0] * view.t, r.p[1] + N[1] * view.t]; // the middle of the picture: across by t
+    const yTop = cy - (s0 + band - view.s) * k, yBot = cy - (s0 - view.s) * k;
+    const ox = cx + k * (N[0] * (C.x0 - p[0]) + N[1] * (C.z0 - p[1]));
+    const oy = cy - k * (mid - view.s) - k * (T[0] * (C.x0 - p[0]) + T[1] * (C.z0 - p[1]));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const xl = Math.round((cx + (l.edge[0] - view.t) * k) * dpr), xr = Math.round((cx + (l.edge[1] - view.t) * k) * dpr);
+    const y0 = Math.floor(yTop * dpr), y1 = Math.ceil(yBot * dpr);
+    ctx.beginPath(); ctx.rect(xl, y0, xr - xl, y1 - y0); ctx.clip();
+    ctx.fillStyle = hatch(); ctx.fillRect(xl, y0, xr - xl, y1 - y0);
+    // the tiles of a level this band needs, each with its image when it is in
+    const need = (L) => {
+      const xs = [], ys = [], out = [];
+      for (const a of [-band / 2 - 0.05, band / 2 + 0.05]) {
+        for (const b of [-half - 0.1, half + 0.1]) {
+          xs.push((p[0] + a * T[0] + b * N[0] - C.x0) / C.res / L.f); ys.push((p[1] + a * T[1] + b * N[1] - C.z0) / C.res / L.f);
+        }
+      }
+      const tx0 = Math.max(0, Math.floor(Math.min(...xs) / S)), tx1 = Math.min(L.lastX, Math.floor(Math.max(...xs) / S));
+      const ty0 = Math.max(0, Math.floor(Math.min(...ys) / S)), ty1 = Math.min(L.lastY, Math.floor(Math.max(...ys) / S));
+      for (const kind of kinds) {
+        const there = have[kind] && have[kind][L.level];
+        if (!there) continue;
+        for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+          if (there.has(`${tx}_${ty}`)) out.push({ tx, ty, kind, im: tileImage(`${C.roots[kind]}${L.level}/${tx}_${ty}.webp`) });
+        }
+      }
+      return out;
+    };
+    const paint = (L, list) => {
+      const g = k * C.res * L.f * dpr;
+      ctx.setTransform(g * N[0], -g * T[0], g * N[1], -g * T[1], ox * dpr, oy * dpr);
+      for (const kind of kinds) for (const q of list) {
+        if (q.kind === kind && q.im) ctx.drawImage(q.im, q.tx * S - 0.5, q.ty * S - 0.5, q.im.width + 1, q.im.height + 1);
+      }
+    };
+    const fineList = need(fine);
+    if (fineList.some((q) => !q.im) && coarse.level !== fine.level) paint(coarse, need(coarse));
+    paint(fine, fineList);
+    ctx.restore();
+  }
+
+  // the panel under the picture's middle: the cards follow it (no frame drawn, the picture is the road alone)
+  const cur = panelIndex(l, view.s), P = panels[cur];
+  if (cur !== view.cur) { view.cur = cur; showPanel(cur); }
+  // on the map: the panel's footprint, the full width of the road
+  const ring = [], n = 10;
+  for (const side of [0, 1]) {
+    for (let i = 0; i <= n; i++) {
+      const s = side === 0 ? P.s0 + (P.s1 - P.s0) * i / n : P.s1 - (P.s1 - P.s0) * i / n, r = at(l, s), tt = side === 0 ? P.t0 : P.t1;
+      ring.push(toLatLng(r.p[0] - r.T[1] * tt, r.p[1] + r.T[0] * tt));
+    }
+  }
+  foot.setLatLngs(ring);
+}
+function keepInView() {
+  const b = foot.getBounds();
+  if (!b.isValid()) return;
+  const size = map.getSize(), wide = window.innerWidth > 900, a = map.latLngToContainerPoint(b.getNorthWest()), c = map.latLngToContainerPoint(b.getSouthEast());
+  const left = wide ? $("left").offsetWidth + 40 : 20, right = wide ? size.x - $("right").offsetWidth - 40 : size.x - 20;
+  if (a.x < left || c.x > right || a.y < 40 || c.y > size.y - 40) {
+    // the footprint to the middle of the map left free between the cards
+    const at_ = map.latLngToContainerPoint(b.getCenter());
+    map.panBy([at_.x - (left + right) / 2, at_.y - size.y / 2], { animate: true });
+  }
+}
+
+// ---- the cards
+function showPanel(i) {
+  const p = panels[i], l = lines[p.line];
+  document.body.style.setProperty("--sev", SEVC[p.sev]);
+  $("count").textContent = `${i + 1} / ${panels.length}`;
+  $("sevbar").style.background = SEVC[p.sev];
+  $("badge").textContent = w("sevName")[p.sev]; $("badge").style.background = SEVC[p.sev];
+  $("maxW").innerHTML = p.cracks ? `${fmt(p.max_mm, 1)}<small>mm</small>` : `–<small>mm</small>`;
+  $("chain").textContent = chainage((p.s0 + p.s1) / 2);
+  const top = C.high_mm * 1.25, frac = Math.min(1, p.max_mm / top);
+  $("barFill").style.width = `${frac * 100}%`; $("barFill").style.background = `linear-gradient(90deg, var(--L), var(--M) ${C.medium_mm / top * 100 / Math.max(frac, 0.01)}%, var(--H))`;
+  $("knob").style.left = `${frac * 100}%`; $("knob").style.borderColor = SEVHEX[p.sev];
+  $("ticks").innerHTML = `<span style="left:0">0</span><span style="left:${C.medium_mm / top * 100}%">${C.medium_mm}</span>`
+    + `<span style="left:${C.high_mm / top * 100}%">${C.high_mm}</span><span style="left:100%">mm</span>`;
+  const ll = toLatLng(p.at[0], p.at[1]), lat = ll.lat.toFixed(6), lon = ll.lng.toFixed(6);
+  $("coords").textContent = `${lat}, ${lon}`;
+  $("gmaps").href = `https://www.google.com/maps?q=${lat},${lon}`;
+  $("when").textContent = `${dateText(C.dates[0])} · ${w("clip")} ${l.n} ${lang === "th" ? "เริ่ม" : "from"} ${l.clipInfo ? l.clipInfo.start : ""}`;
+  $("nCracks").innerHTML = `${p.cracks}<small>${w("crackUnit")}</small>`;
+  $("hml").innerHTML = `<span style="color:var(--H)">H${p.H}</span> · <span style="color:var(--M)">M${p.M}</span> · <span style="color:var(--L)">L${p.L}</span>`;
+  $("totLen").innerHTML = `${fmt(p.length_m, 2)}<small>m</small>`;
+  $("density").textContent = `M+H ${fmt(p.density, 2)} m/m²`;
+  $("area").innerHTML = `${fmt(p.area_cm2)}<small>${lang === "th" ? "ตร.ซม." : "cm²"}</small>`;
+  $("areaNote").textContent = p.road_m2 ? `${fmt(100 * p.area_cm2 / 1e4 / p.road_m2, 2)}% ${lang === "th" ? "ของพื้นถนน" : "of the road"}` : "";
+  $("roadW").innerHTML = `${fmt(p.t1 - p.t0, 1)}<small>m</small>`;
+  $("roadNote").textContent = `${lang === "th" ? "พื้นถนน" : "road"} ${fmt(p.road_m2, 1)} ${lang === "th" ? "ตร.ม." : "m²"} · ${fmt(p.s1 - p.s0, 1)} m`;
+  $("pid").textContent = `${p.id} · ${l.clip}`;
+  pins.forEach((m, j) => m && m.getElement() && m.getElement().firstChild.classList.toggle("on", j === i));
+  keepInView();
+}
+function fit(p) {
+  const Wc = canvas.clientWidth || 400, Hc = canvas.clientHeight || 600;
+  view.t = (p.t0 + p.t1) / 2;
+  view.k = Math.max(8, Wc / Math.max(2, p.t1 - p.t0)); // the road's width fills the picture's width
+}
+function select(i, s) {
+  const p = panels[i], l = lines[p.line];
+  document.body.classList.add("has-sel");
+  view.line = l; view.s = s ?? (p.s0 + p.s1) / 2; view.cur = -1; goal = null;
+  fit(p);
+  foot.addTo(map);
+  draw();
+  if (map.getZoom() < 18.5) { // close in on the panel, between the cards
+    const b = foot.getBounds(), wide = window.innerWidth > 900;
+    map.fitBounds(b, wide ? { paddingTopLeft: [$("left").offsetWidth + 60, 120], paddingBottomRight: [$("right").offsetWidth + 60, 120], maxZoom: 19.5 }
+      : { padding: [40, 40], maxZoom: 19.5 });
+  }
+  canvas.focus({ preventScroll: true });
+}
+function closeSel() {
+  document.body.classList.remove("has-sel");
+  $("left").classList.remove("wide"); $("fullBtn").setAttribute("aria-pressed", "false");
+  map.removeLayer(foot); view.line = null; view.cur = -1;
+  pins.forEach((m) => m && m.getElement() && m.getElement().firstChild.classList.remove("on"));
+}
+const step = (d) => { const i = Math.max(0, Math.min(panels.length - 1, (view.cur < 0 ? 0 : view.cur) + d)); select(i); };
+$("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
+$("close").onclick = closeSel; $("back").onclick = () => { closeSel(); map.fitBounds(all, pad()); };
+$("fullBtn").onclick = (e) => {
+  const on = $("left").classList.toggle("wide"); e.currentTarget.setAttribute("aria-pressed", String(on));
+  requestAnimationFrame(() => { if (view.cur >= 0) { const s = view.s; fit(panels[view.cur]); view.s = s; } redraw(); });
+};
+if (have.fill) $("fillBtn").hidden = false;
+$("fillBtn").onclick = (e) => { view.fill = !view.fill; e.currentTarget.setAttribute("aria-pressed", String(view.fill)); redraw(); };
+$("origBtn").onclick = (e) => { view.crack = !view.crack; e.currentTarget.setAttribute("aria-pressed", String(!view.crack)); redraw(); };
+$("copy").onclick = async () => {
+  const text = $("coords").textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+  toast(w("copied"));
+};
+
+// scrolling along the road: the wheel or a drag; Ctrl + wheel zooms
+const kMin = 8, kMax = 2 / C.res;
+const clampS = (s) => Math.max(0, Math.min(view.line.length_m - 1e-3, s));
+let goal = null, gliding = 0;
+/** Move toward s smoothly: each frame a quarter of the way left, until within a millimetre. */
+function glideTo(s) {
+  goal = clampS(s);
+  if (gliding) return;
+  const tick = () => {
+    if (!view.line || goal === null) { gliding = 0; return; }
+    const d = goal - view.s;
+    if (Math.abs(d) * view.k < 0.3) { view.s = goal; goal = null; gliding = 0; draw(); return; }
+    view.s += d * 0.22; draw();
+    gliding = requestAnimationFrame(tick);
+  };
+  gliding = requestAnimationFrame(tick);
+}
+function zoomAt(factor, y) {
+  const cy = canvas.clientHeight / 2, sAt = view.s + (cy - y) / view.k;
+  view.k = Math.max(kMin, Math.min(kMax, view.k * factor));
+  view.s = clampS(sAt - (cy - y) / view.k);
+  redraw();
+}
+canvas.addEventListener("wheel", (e) => {
+  if (!view.line) return;
+  e.preventDefault();
+  const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * canvas.clientHeight : e.deltaY;
+  if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-dy * 0.002), e.offsetY);
+  else glideTo((goal ?? view.s) - dy / view.k);
+}, { passive: false });
+canvas.addEventListener("pointerdown", (e) => {
+  if (!view.line) return;
+  canvas.setPointerCapture(e.pointerId); canvas.classList.add("held");
+  let lx = e.clientX, ly = e.clientY;
+  goal = null;
+  const move = (ev) => { view.s = clampS(view.s + (ev.clientY - ly) / view.k); view.t -= (ev.clientX - lx) / view.k; lx = ev.clientX; ly = ev.clientY; redraw(); };
+  const up = () => { canvas.classList.remove("held"); canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up); };
+  canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+});
+document.addEventListener("keydown", (e) => {
+  if (document.body.classList.contains("list-open")) return;
+  if (!view.line) return;
+  const screen = canvas.clientHeight / view.k, moves = { ArrowUp: 0.1, ArrowDown: -0.1, PageUp: 0.8, PageDown: -0.8 };
+  if (e.key in moves) { glideTo((goal ?? view.s) + moves[e.key] * screen); e.preventDefault(); }
+  else if (e.key === "ArrowRight") { step(1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
+  else if (e.key === "+" || e.key === "=") zoomAt(1.5, canvas.clientHeight / 2);
+  else if (e.key === "-") zoomAt(1 / 1.5, canvas.clientHeight / 2);
+  else if (e.key === "Escape") closeSel();
+});
+new ResizeObserver(redraw).observe(canvas);
+
+// ---- summary, legend, repair list
+let filter = "all";
+function renderStatic() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = w(el.dataset.t); });
+  document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+  const total = lines.reduce((a, l) => a + l.length_m, 0), nH = panels.filter((p) => p.sev === 3).length, nM = panels.filter((p) => p.sev === 2).length;
+  $("survey").innerHTML = `<b>${dateText(C.dates[0])}</b><br>${lines.length} ${lang === "th" ? "คลิป" : "clips"} · ${fmt(total)} m`;
+  $("sumFacts").textContent = `${dateText(C.dates[0])} · ${lines.length} ${lang === "th" ? "คลิป" : "clips"} · ${panels.length} ${w("panels")} × ${PL} m`;
+  $("kpis").innerHTML = `<div><b>${fmt(total)}</b><span>${w("km")} (m)</span></div><div><b style="color:var(--H)">${nH}</b><span>${w("panelsH")}</span></div>`
+    + `<div><b style="color:var(--M)">${nM}</b><span>${w("panelsM")}</span></div>`;
+  $("legend").innerHTML = `<span><i style="background:${SEVHEX[0]}"></i>${w("legendNone")}<em>≤ ${C.medium_mm} mm</em></span>`
+    + `<span><i style="background:${SEVHEX[2]}"></i>${w("legendM")}<em>${C.medium_mm}–${C.high_mm} mm</em></span>`
+    + `<span><i style="background:${SEVHEX[3]}"></i>${w("legendH")}<em>&gt; ${C.high_mm} mm</em></span>`;
+  $("listNote").textContent = lang === "th"
+    ? `ช่วงละ ${PL} ม. เต็มความกว้างถนน เรียงจากระดับและความกว้างรอยแตก · ระดับตามความกว้าง: L ≤ ${C.medium_mm} มม., M ≤ ${C.high_mm} มม., H มากกว่านั้น`
+    : `${PL} m panels, the road's full width, worst first · severity by width: L ≤ ${C.medium_mm} mm, M ≤ ${C.high_mm} mm, H above`;
+  const counts = { all: panels.filter((p) => p.cracks).length, H: nH, M: nM, L: panels.filter((p) => p.sev === 1).length };
+  $("chips").innerHTML = ["all", "H", "M", "L"].map((f) => `<button type="button" data-f="${f}" aria-pressed="${f === filter}">${f === "all" ? w("all") : f} (${counts[f]})</button>`).join("");
+  $("chips").querySelectorAll("button").forEach((b) => b.onclick = () => { filter = b.dataset.f; renderStatic(); });
+  $("thead").innerHTML = `<tr><th>#</th><th>${w("colId")}</th><th>${w("colClip")}</th><th>${w("colChain")}</th><th>${w("colSev")}</th><th>${w("colCracks")}</th>`
+    + `<th class="num">${w("colLen")}</th><th class="num">${w("colMax")}</th><th class="num">${w("colDen")}</th><th class="num">${w("colArea")}</th><th></th></tr>`;
+  const want = { all: (p) => p.cracks > 0, H: (p) => p.sev === 3, M: (p) => p.sev === 2, L: (p) => p.sev === 1 }[filter];
+  const rows = panels.map((p, i) => ({ p, i })).filter(({ p }) => want(p)).sort((a, b) => b.p.sev - a.p.sev || b.p.max_mm - a.p.max_mm);
+  $("tbody").innerHTML = rows.map(({ p, i }, r) => `<tr><td>${r + 1}</td><td class="mono">${p.id}</td><td>${lines[p.line].n}</td><td class="mono">${chainage(p.s0)}–${chainage(p.s1)}</td>`
+    + `<td><span class="tag" style="background:${SEVHEX[p.sev]}">${w("sevName")[p.sev]}</span></td>`
+    + `<td class="mono"><span style="color:var(--H)">${p.H}</span> · <span style="color:var(--M)">${p.M}</span> · <span style="color:var(--L)">${p.L}</span></td>`
+    + `<td class="num">${fmt(p.length_m, 2)}</td><td class="num">${fmt(p.max_mm, 1)}</td><td class="num">${fmt(p.density, 2)}</td><td class="num">${fmt(p.area_cm2)}</td>`
+    + `<td><button type="button" class="mini" data-i="${i}">${w("view")} →</button></td></tr>`).join("");
+  $("tbody").querySelectorAll("button[data-i]").forEach((b) => b.onclick = () => { showView("map"); select(Number(b.dataset.i)); });
+  if (view.cur >= 0) showPanel(view.cur);
+}
+function showView(v) {
+  document.body.classList.toggle("list-open", v === "list");
+  $("navMap").toggleAttribute("aria-current", v === "map"); $("navList").toggleAttribute("aria-current", v === "list");
+  if (v === "map") { $("navMap").setAttribute("aria-current", "page"); map.invalidateSize(); redraw(); }
+  else $("navList").setAttribute("aria-current", "page");
+}
+$("navMap").onclick = () => showView("map"); $("navList").onclick = () => showView("list");
+document.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("rv-lang", lang); renderStatic(); });
+renderStatic();
+</script>
+</body>
+</html>

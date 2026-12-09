@@ -294,4 +294,5 @@ config = {
 html = (Path(__file__).with_name("gps_map.html").read_text(encoding="utf-8")
         .replace("__CONFIG__", json.dumps(config, ensure_ascii=False, separators=(",", ":"))))
 (args.out / "index.html").write_text(html, encoding="utf-8")
+(args.out / "config.json").write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")  # for road_viewer.py
 print("written:", args.out / "index.html", f"({len(html) / 1e6:.1f} MB)", flush=True)

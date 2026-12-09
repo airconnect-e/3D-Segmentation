@@ -10,6 +10,11 @@ above, with the cracks found on it, as
   blue where there are few or no cracks, orange and red where there are many.
   A click on a line opens the top view of that stretch as an upright strip;
   the mouse wheel moves along the road.
+- **a road viewer** (`viewer/index.html`): the roads cut into 5 m panels,
+  each the full width of the road. A panel's cracks are counted, measured
+  and graded by width. The page has a map with severity lines and pins, the
+  panel's top view with its cracks coloured by grade, a card with max width,
+  chainage, coordinates, counts, length and M+H m/m², and a repair list.
 
 ## Open the pages (no build needed)
 
@@ -18,8 +23,9 @@ Double-click one of these in Chrome or Edge. No server is needed.
 
 - `web/gpsmap/index.html`: the map
 - `web/ortho/viewer/index.html`: the top view with the ruler
+- `web/viewer/index.html`: the road viewer
 
-Keep `web/` as it is: the map reads its pictures from `web/ortho/viewer/photo/`.
+Keep `web/` as it is: the map and the road viewer read their pictures from `web/ortho/viewer/photo/`.
 The pages need an internet connection for the map tiles and their libraries.
 `web/gpsmap/walk.gpx` and `road.geojson` are the walk paths and the road lines,
 for GIS apps.
@@ -101,9 +107,43 @@ $env:CRACK_DETECTOR_PACKAGE = "D:\path\to\Road Crack 3D Segmentation\models\deep
     --out map/geo-align.json
 & $py -I $src\gps_map.py --road colmap/zip/ba2 --map map/road-map.json --manifest frames_manifest.csv `
     --pyramid ortho/viewer --out gpsmap --align map/geo-align.json
+
+# 5. the road viewer: 5 m panels, cracks counted, measured and graded (numpy + opencv; about 2 minutes)
+& $py -I $src\road_viewer.py --gpsmap gpsmap --pyramid ortho/viewer --out viewer
+#    from the built pages in this repository:
+#    python -I road_2d\road_viewer.py --gpsmap road_2d\web\gpsmap --pyramid road_2d\web\ortho\viewer --out road_2d\web\viewer
+
+# 6. optional, after 5: fill the road's gaps (parked cars, no view) with LaMa, as a layer the viewer can turn off
+#    its own environment: python -m venv .venv-inpaint; .venv-inpaint\Scripts\pip install numpy opencv-python-headless onnxruntime
+#    the model (208 MB): https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx, in _vendor\lama\
+.venv-inpaint\Scripts\python.exe -I road_2d\inpaint_road.py --viewer road_2d\web\viewer --pyramid road_2d\web\ortho\viewer `
+    --model _vendor\lama\lama_fp32.onnx
+#    (on the CPU about 10 s a window; step 5 again writes the page without the fill, so run 6 after it)
 ```
 
-`ortho_viewer.html` and `gps_map.html` are the pages' templates: the scripts
+The road band: per road line, the page shows the picture between the road's
+two edges only, as a straight band (in each metre, how far the picture
+reaches each side, the 4th and 96th percentiles; their median along the
+line; `--edge-pct`). Cracks outside it, on kerbs, walls and pavements, are
+not counted. Inside it, where the road was not seen, the page shows a grey
+hatch, or LaMa's fill once step 6 has run. The fill is made up: it continues
+the surface around it, so the cracks are still counted from the crack layer,
+which has none there.
+
+The road viewer grades each crack by its width (ASTM D6433's linear cracking:
+L up to 10 mm, M up to 75 mm, H above; `--medium-mm` and `--high-mm` change
+them). The width is measured on the crack mask at 3 mm a pixel: twice the
+distance from the crack's centre line to its edge, averaged over about 3 cm
+of the line, and a crack's width is the 90th percentile of that. The mask is
+wider than the crack's real opening (it comes from the probability's
+hysteresis), so widths read high, and a crack one pixel wide reads 3 mm.
+A crack is the centre-line pixels joined within about a centimetre in a
+panel; one crack across two panels counts in both. "M+H m/m²" is the length
+of M and H cracks per square metre of road drawn in the panel. "Unsurveyed"
+asks OpenStreetMap's Overpass API for the streets nearby when it is pressed,
+and draws the ones more than 12 m from every road line.
+
+`ortho_viewer.html`, `gps_map.html` and `road_viewer.html` are the pages' templates: the scripts
 fill in the numbers and write `index.html`. Keep each template next to its
 script.
 
