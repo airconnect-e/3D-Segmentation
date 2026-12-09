@@ -11,6 +11,28 @@ above, with the cracks found on it, as
   A click on a line opens the top view of that stretch as an upright strip;
   the mouse wheel moves along the road.
 
+## Open the pages (no build needed)
+
+The built pages and their pictures are in `web/` (107 MB, 4,885 files).
+Double-click one of these in Chrome or Edge. No server is needed.
+
+- `web/gpsmap/index.html`: the map
+- `web/ortho/viewer/index.html`: the top view with the ruler
+
+Keep `web/` as it is: the map reads its pictures from `web/ortho/viewer/photo/`.
+The pages need an internet connection for the map tiles and their libraries.
+`web/gpsmap/walk.gpx` and `road.geojson` are the walk paths and the road lines,
+for GIS apps.
+
+`gps_map.html` and `ortho_viewer.html` in this folder are templates
+(`__CONFIG__` is filled in by the scripts), so they do not open on their own.
+The empty areas of the top view have no picture files on purpose, so the
+browser logs a few "file not found" errors there.
+
+To update `web/`, rebuild with the steps below. Then copy over
+`ortho/viewer/{index.html,photo,crack}` and
+`gpsmap/{index.html,crack_map,road.geojson,walk.gpx}`.
+
 ```text
 walk frames ──► crack_prob_frames.py ──► per-frame crack probability
      │                                          │
@@ -27,13 +49,13 @@ walk frames ──► crack_prob_frames.py ──► per-frame crack probability
                                   gpsmap/ (map page)
 ```
 
-## Data: not in Git
+## Rebuilding: the data is not in Git
 
-Everything here reads and writes a data folder outside the repository (on
-this machine `D:\3D-segmentation-data\road_walk`). The outputs are large: the
-orthophoto tiles are 757 MB and the viewer's pyramid 121 MB. Only the map
-page's own folder is small (3 MB), and it reads the pictures from the
-viewer's pyramid. Set the folder for the shell first:
+Only the finished pages are in Git (`web/`). The scripts read and write a data
+folder outside the repository (on the machine that made them,
+`D:\3D-segmentation-data\road_walk`). It holds the frames, the road model, the
+point clouds and the 757 MB of orthophoto tiles. Set the folder for the shell
+first:
 
 ```powershell
 $env:ROAD_WALK = "D:\path\to\road_walk"
