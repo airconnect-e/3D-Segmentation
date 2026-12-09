@@ -9,6 +9,26 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
+def parse_class_list(raw: str) -> set[int]:
+    if not raw:
+        return set()
+    return {int(value.strip()) for value in raw.split(",") if value.strip()}
+
+
+def load_model_class_ids(model_path: Path | None) -> set[int] | None:
+    if model_path is None:
+        return None
+    try:
+        from ultralytics import YOLO
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError("Ultralytics is required when using --model") from exc
+    model = YOLO(str(model_path))
+    names = model.model.names
+    if isinstance(names, dict):
+        return set(names.keys())
+    return set(range(len(names)))
+
+
 def parse_polygon(line: str) -> tuple[int, list[tuple[float, float]]] | None:
     values = line.split()
     if len(values) < 7:
@@ -34,6 +54,8 @@ def main() -> None:
                         help="Ultralytics predict/labels directory containing one .txt per image")
     parser.add_argument("--semantic-output", required=True, type=Path)
     parser.add_argument("--instance-output", required=True, type=Path)
+    parser.add_argument("--model", type=Path, default=None, help="YOLO model file used for inference (for class filter)")
+    parser.add_argument("--allowed-classes", default="", help="Comma-separated class IDs to keep (optional, overrides --model if set)")
     parser.add_argument("--class-offset", type=int, default=1,
                         help="Added to each YOLO class ID; default reserves 0 for background")
     args = parser.parse_args()
@@ -45,6 +67,12 @@ def main() -> None:
         raise FileNotFoundError(f"No images found in {args.images}")
     args.semantic_output.mkdir(parents=True, exist_ok=True)
     args.instance_output.mkdir(parents=True, exist_ok=True)
+    allowed = parse_class_list(args.allowed_classes)
+    model_allowed = load_model_class_ids(args.model)
+    if args.allowed_classes:
+        pass
+    elif model_allowed is not None:
+        allowed = model_allowed
     total_instances = 0
 
     for image_path in image_paths:
@@ -60,6 +88,8 @@ def main() -> None:
                 if parsed is None:
                     continue
                 class_id, normalized_polygon = parsed
+                if allowed and class_id not in allowed:
+                    continue
                 instance_id += 1
                 if instance_id > np.iinfo(np.uint16).max:
                     raise ValueError(f"Too many instances in {image_path.name}")

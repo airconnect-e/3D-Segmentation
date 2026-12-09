@@ -4,13 +4,15 @@
 # Ignore fused dense point cloud
 /export/fused_dense.ply
 
-# Ignore prebuilt COLMAP binaries
+# Ignore prebuilt COLMAP binaries and the downloaded vocabulary tree
 /export/colmap_pipeline/colmap_bin/
+/export/colmap_pipeline/vocab/
 
 # Local Gaussian Splatting dependencies, environments, datasets, and training outputs
 /_vendor/
 /third_party/
 /.venv-gsplat/
+/.venv-*/
 /runs/
 /data/
 /export/scenes.zip

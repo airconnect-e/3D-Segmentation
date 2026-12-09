@@ -6,7 +6,9 @@ This repository is building a **road-condition 3D workflow**:
 
 ```text
 road images -> COLMAP poses/sparse model -> dense point cloud / Gaussian Splatting
-            -> 2D segmentation masks -> future multi-view 3D labels
+            -> 2D segmentation masks -> multi-view 3D labels
+            -> tiled polygon mesh -> clean/remesh/decimate -> UV
+            -> BaseColor/Normal/AO/Roughness/Metallic -> OBJ/GLB/BLEND
 ```
 
 The target classes are:
@@ -20,8 +22,10 @@ The target classes are:
 
 The image segmentation model is still being trained. The pending choice is
 **Mask2Former** (preferred for thin crack regions) versus **YOLO11m-seg**.
-Do not make model-dependent 3D fusion assumptions until its output format is
-available; the mask contract is documented in `segmentation/README.md`.
+Both adapters write the same class-ID mask contract documented in
+`segmentation/README.md`. Exact sparse-track fusion is therefore available
+now; dense fusion still requires retained COLMAP depth maps for per-view
+provenance.
 
 ## Machine-local data: never assume `D:\AI\...`
 
@@ -58,7 +62,7 @@ The current scene has:
 - 992 images at 1280x719.
 - A working COLMAP sparse model in `sparse/0` with 992 registered camera poses
   and 1,055,967 sparse 3D points.
-- `fused_dense.ply` with 45,932,441 points when the local dense cloud is
+- `fused.ply` with 45,806,396 points when the local dense cloud is
   available.
 - A single PINHOLE camera model (no lens-distortion correction is required for
   the pose animation's reprojection).
@@ -95,9 +99,11 @@ Do not rerun SfM unless the sparse reconstruction itself needs replacement.
 
 | Directory | Purpose | Read next |
 |---|---|---|
+| `depth/` | Depth Anything 3 depth prior, aligned to COLMAP sparse tracks | `depth/README.md` |
 | `gaussian_splatting/` | Quality-oriented gsplat training on RTX PRO 4000 24GB | `gaussian_splatting/README.md` |
 | `segmentation/` | Streaming preparation for current/future road point clouds | `segmentation/README.md` |
 | `export/colmap_pipeline/` | COLMAP pipeline, pose viewer, and animation/video tools | `export/colmap_pipeline/README.md` |
+| `asset_pipeline/` | Surface extraction, tiled cleanup, UV and PBR texture baking | `asset_pipeline/README.md` |
 
 ## Hardware constraints
 
@@ -119,6 +125,36 @@ powershell -ExecutionPolicy Bypass -File .\gaussian_splatting\train_rtxpro4000.p
   -Scene $env:SCENE_DIR -Name road_scene
 ```
 
+### AI depth prior (Depth Anything 3 + COLMAP sparse alignment)
+
+A monocular network predicts depth only up to an unknown per-image affine
+transform, so the raw maps are aligned against the exact sparse observations
+COLMAP recorded for each image before they are used. The fit is scored on
+observations held out of it: **held-out median depth error 0.78%** on this scene
+with `DA3-GIANT-1.1`. The aligned maps then feed gsplat's depth loss densely,
+raising supervision from 4,765 to 24,765 depth samples per image.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\depth\run_depth_prior.ps1 `
+  -ProcessRes 1036 -Trainer 2dgs -MaxSteps 30000 -ExtractMesh
+```
+
+`-Trainer 2dgs` trains surface-aligned 2D Gaussians and `-ExtractMesh` fuses
+their rendered depth into a watertight triangle mesh, written in COLMAP world
+coordinates so it feeds the existing tiling and photo-texturing stages. Use
+`-Trainer 3dgs` instead when the deliverable is a Gaussian scene, not a mesh.
+
+Requires a separate `.venv-depth` because Depth Anything 3 pins `numpy<2`, and a
+one-time gsplat rebuild for the 2DGS CUDA kernels:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\gaussian_splatting\build_gsplat_modules.ps1
+```
+
+`depth/README.md` has the setup, the measured comparison of presets, working
+resolutions and extrinsic conventions, the two gsplat bugs this needed fixed,
+and the resolution ceiling of TSDF meshing versus the existing per-tile Poisson.
+
 ### Prepare a large cloud for future 3D segmentation
 
 ```powershell
@@ -129,6 +165,19 @@ powershell -ExecutionPolicy Bypass -File .\segmentation\prepare_segmentation.ps1
 The segmentation utilities support binary PLY now and LAS/LAZ/COPC LAZ for
 future road-scale clouds. They use streaming/chunked processing and stable
 `uint64` point IDs; do not load a 100M+ point cloud into one array.
+
+### Fuse 2D class masks to exact sparse 3D labels
+
+After normalising and validating a mask set, use the observation tracks in the
+COLMAP sparse model. This emits a labelled sparse PLY with a deterministic
+multi-view vote per point:
+
+```powershell
+python .\segmentation\fuse_sparse_masks.py `
+  --model "$env:SCENE_DIR\sparse\0" `
+  --masks .\model_output\masks `
+  --output .\runs\segmentation\sparse_segmented.ply
+```
 
 ### Exact sparse camera-to-point animation
 
@@ -144,6 +193,37 @@ python .\export\colmap_pipeline\animate_colmap_poses.py `
 
 For dense-Ply visualization options and MP4 re-encoding, see
 `export/colmap_pipeline/README.md`.
+
+## Polygon asset, UV, and PBR workflow
+
+The completed 15-tile HD mesh can be cleaned, UV-unwrapped, texture-baked, and
+exported with one resumable command. It reuses existing COLMAP, Gaussian, and
+mesh results rather than rerunning expensive stages:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\asset_pipeline\run_asset_workflow.ps1 `
+  -SurfaceSource DenseCloud `
+  -BakeTextures `
+  -PhotoTexture `
+  -LabelMap `
+  -TextureSize 4096 `
+  -TargetFacesPerTile 1000000
+```
+
+`-PhotoTexture` builds BaseColor by projecting the original 992 photographs
+onto the surface through the COLMAP poses. That is the high-resolution path:
+the photos carry 913 million colour samples against the mesh's 23.3 million
+vertices. Without it, BaseColor is a vertex-colour bake whose detail is capped
+by vertex density and whose defect areas are flat class colours.
+
+`-LabelMap` writes the crack/joint/patching classes to a separate `Label.png`,
+so the semantic overlay no longer has to overwrite photographic texture.
+
+**4K per tile already out-resolves the source images by about 1.45x on this
+capture; 8K and 16K add file size, not detail.** Raise the texture size only
+after recapturing at a higher image resolution. See `asset_pipeline/README.md`
+for the measurements, the UV-atlas fill setting that used to discard 97% of
+each texture, and the Gaussian-to-surface route.
 
 ## Repository hygiene
 

@@ -106,6 +106,38 @@ def read_dense_ply_sample(path: Path, max_points: int, seed: int) -> tuple[np.nd
     return xyz, rgb
 
 
+def read_sparse_labels(path: Path, expected_count: int) -> np.ndarray:
+    """Read the class-ID field produced by fuse_sparse_masks.py.
+
+    The labelled PLY follows the exact points3D.bin order, so class 1 can be
+    drawn as a persistent red crack layer while the main point cloud retains
+    its real RGB colours.
+    """
+    header = bytearray()
+    with path.open("rb") as handle:
+        while not header.endswith(b"end_header\n"):
+            line = handle.readline()
+            if not line:
+                raise ValueError(f"{path} has no PLY end_header")
+            header.extend(line)
+    lines = header.decode("ascii", errors="strict").splitlines()
+    vertex_line = next((line for line in lines if line.startswith("element vertex ")), None)
+    if vertex_line is None or "property ushort label" not in lines:
+        raise ValueError("--segmented-sparse-ply must contain an unsigned-short 'label' property")
+    count = int(vertex_line.rsplit(" ", 1)[1])
+    if count != expected_count:
+        raise ValueError(
+            f"{path} has {count:,} labels, but the COLMAP model has {expected_count:,} sparse points"
+        )
+    dtype = np.dtype([
+        ("x", "<f4"), ("y", "<f4"), ("z", "<f4"),
+        ("red", "u1"), ("green", "u1"), ("blue", "u1"),
+        ("label", "<u2"), ("votes", "<u2"),
+    ])
+    values = np.memmap(path, mode="r", offset=len(header), dtype=dtype, shape=(count,))
+    return np.asarray(values["label"], dtype=np.uint16)
+
+
 def points_in_camera_frustum(
     xyz: np.ndarray, image: dict, cameras: dict[int, dict], depth_bin: int, max_distance: float
 ) -> np.ndarray:
@@ -212,6 +244,7 @@ def make_animation(
     display_rgb: np.ndarray,
     images: list[dict],
     cameras: dict[int, dict],
+    labels: np.ndarray | None,
     args,
 ) -> None:
     try:
@@ -226,7 +259,10 @@ def make_animation(
     )
     cloud = o3d.geometry.PointCloud()
     cloud.points = o3d.utility.Vector3dVector(display_xyz[base_indexes])
-    cloud.colors = o3d.utility.Vector3dVector(np.clip(display_rgb[base_indexes] * 0.28, 0.0, 1.0))
+    initial_brightness = 1.0 if args.show_all_points else 0.28
+    cloud.colors = o3d.utility.Vector3dVector(
+        np.clip(display_rgb[base_indexes] * initial_brightness, 0.0, 1.0)
+    )
     initial_track_indexes = observed.get(images[0]["id"], np.empty(0, dtype=np.uint32))
     if args.max_highlight_points and len(initial_track_indexes) > args.max_highlight_points:
         initial_track_indexes = rng.choice(initial_track_indexes, size=args.max_highlight_points, replace=False)
@@ -235,6 +271,11 @@ def make_animation(
     highlighted.colors = o3d.utility.Vector3dVector(
         np.tile((0.15, 1.0, 0.35), (len(initial_track_indexes), 1))
     )
+
+    crack_indexes = np.flatnonzero(labels == args.crack_label) if labels is not None else np.empty(0, dtype=np.int64)
+    cracks = o3d.geometry.PointCloud()
+    cracks.points = o3d.utility.Vector3dVector(sparse_xyz[crack_indexes])
+    cracks.colors = o3d.utility.Vector3dVector(np.tile((1.0, 0.08, 0.04), (len(crack_indexes), 1)))
 
     centers = np.asarray([camera_center(image)[0] for image in images])
     overview_center, overview_normal, overview_up, diagonal = overview_basis(display_xyz, centers, args.seed)
@@ -254,7 +295,7 @@ def make_animation(
     window_width = args.render_width if args.render_video else 1600
     window_height = args.render_height if args.render_video else 900
     visualizer.create_window(window_name="COLMAP pose animation", width=window_width, height=window_height)
-    for geometry in (cloud, highlighted, path, frustum):
+    for geometry in (cloud, highlighted, cracks, path, frustum):
         visualizer.add_geometry(geometry)
     options = visualizer.get_render_option()
     options.background_color = np.array((0.025, 0.03, 0.05))
@@ -273,10 +314,14 @@ def make_animation(
     }
 
     def set_overview() -> None:
-        """Reset around the cloud center instead of the current camera pose."""
+        """Reset around the cloud center with a stable, slightly oblique view."""
+        side = np.cross(overview_up, overview_normal)
+        side /= np.linalg.norm(side)
+        front = -overview_normal + side * args.overview_oblique
+        front /= np.linalg.norm(front)
         view = visualizer.get_view_control()
         view.set_lookat(overview_center)
-        view.set_front(-overview_normal)
+        view.set_front(front)
         view.set_up(overview_up * state["up_sign"])
         view.set_zoom(0.75)
 
@@ -427,7 +472,7 @@ def make_animation(
     visualizer.register_animation_callback(animate)
     update_frame(0)
     if args.render_video:
-        render_video(visualizer, update_frame, state, images, args)
+        render_video(visualizer, update_frame, set_overview, state, images, args)
         visualizer.destroy_window()
         return
     if not state["follow_camera"]:
@@ -442,7 +487,7 @@ def make_animation(
     visualizer.destroy_window()
 
 
-def render_video(visualizer, update_frame, state: dict, images: list[dict], args) -> None:
+def render_video(visualizer, update_frame, set_overview, state: dict, images: list[dict], args) -> None:
     """Render one PNG for each pose, then encode a smooth MP4 with FFmpeg."""
     ffmpeg = resolve_ffmpeg()
     if ffmpeg is None:
@@ -453,7 +498,7 @@ def render_video(visualizer, update_frame, state: dict, images: list[dict], args
     output_path.parent.mkdir(parents=True, exist_ok=True)
     frames_dir = output_path.parent / f"{output_path.stem}_frames"
     frames_dir.mkdir(parents=True, exist_ok=True)
-    state["follow_camera"] = True
+    state["follow_camera"] = args.render_view == "follow"
     state["paused"] = True
     state["index"] = 0
     state["tick"] = 0
@@ -471,6 +516,8 @@ def render_video(visualizer, update_frame, state: dict, images: list[dict], args
         state["index"] = image_index
         state["tick"] = frame_number
         update_frame(image_index)
+        if not state["follow_camera"]:
+            set_overview()
         visualizer.poll_events()
         visualizer.update_renderer()
         frame_path = frames_dir / f"frame_{frame_number:06d}.png"
@@ -533,6 +580,8 @@ def main() -> None:
     parser.add_argument("--follow-zoom", type=float, default=0.12, help="Open3D zoom used in follow-camera mode; smaller is closer")
     parser.add_argument("--color-mode", choices=("rgb", "animation"), default="rgb", help="Point-cloud colour: source RGB (default) or animated reveal palette")
     parser.add_argument("--dense-ply", type=Path, help="Optional fused_dense.ply: display its sampled RGB points exactly; fog becomes approximate FOV coverage")
+    parser.add_argument("--segmented-sparse-ply", type=Path, help="Optional output from fuse_sparse_masks.py; draws the selected class as a persistent red layer")
+    parser.add_argument("--crack-label", type=int, default=1, help="Class ID to draw in red from --segmented-sparse-ply (default: 1 = crack)")
     parser.add_argument("--dense-fog-bin", type=int, default=1, help="Dense fog z-buffer cell size in pixels; 1 is per-pixel camera visibility, larger is faster but coarser")
     parser.add_argument("--dense-fog-radius", type=float, default=1.5, help="Only reveal dense points this close to the current camera; 0 disables this progress limit")
     parser.add_argument("--render-video", type=Path, help="Render all poses to a smooth H.264 MP4 (requires FFmpeg on PATH)")
@@ -541,10 +590,12 @@ def main() -> None:
     parser.add_argument("--render-width", type=int, default=1920, help="Output width for --render-video")
     parser.add_argument("--render-height", type=int, default=1080, help="Output height for --render-video")
     parser.add_argument("--render-crf", type=int, default=18, help="H.264 quality for --render-video; lower is higher quality")
+    parser.add_argument("--render-view", choices=("overview", "follow"), default="overview", help="Fixed scene overview (default) or view through the moving camera")
+    parser.add_argument("--overview-oblique", type=float, default=0.55, help="Side tilt for the fixed overview; 0 is straight down")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--show-all-points", action="store_true", help="Disable fog-of-war and show the complete sampled sparse cloud")
     args = parser.parse_args()
-    if args.fps <= 0 or args.frame_stride < 1 or args.max_points < 1 or args.max_highlight_points < 0 or args.follow_zoom <= 0 or args.dense_fog_bin < 1 or args.dense_fog_radius < 0 or args.render_fps <= 0 or args.render_width < 16 or args.render_height < 16 or not 0 <= args.render_crf <= 51:
+    if args.fps <= 0 or args.frame_stride < 1 or args.max_points < 1 or args.max_highlight_points < 0 or args.follow_zoom <= 0 or args.dense_fog_bin < 1 or args.dense_fog_radius < 0 or args.render_fps <= 0 or args.render_width < 16 or args.render_height < 16 or not 0 <= args.render_crf <= 51 or args.overview_oblique < 0:
         raise ValueError("fps/max-points must be positive; frame-stride >= 1; max-highlight-points >= 0")
     if args.render_video and resolve_ffmpeg() is None:
         raise RuntimeError("MP4 export needs FFmpeg on PATH or the imageio-ffmpeg Python package.")
@@ -560,6 +611,12 @@ def main() -> None:
     images = read_images(args.model / "images.bin")
     print(f"Loading exact observation tracks for {len(images):,} registered cameras...")
     sparse_xyz, sparse_rgb, observed = read_sparse_tracks(args.model / "points3D.bin", images)
+    labels = None
+    if args.segmented_sparse_ply:
+        if not args.segmented_sparse_ply.is_file():
+            raise FileNotFoundError(f"Segmented sparse PLY not found: {args.segmented_sparse_ply}")
+        labels = read_sparse_labels(args.segmented_sparse_ply, len(sparse_xyz))
+        print(f"Loaded {np.count_nonzero(labels == args.crack_label):,} points for class {args.crack_label} (red overlay).")
     if args.dense_ply:
         if not args.dense_ply.is_file():
             raise FileNotFoundError(f"Dense PLY not found: {args.dense_ply}")
@@ -569,7 +626,7 @@ def main() -> None:
     else:
         display_xyz, display_rgb = sparse_xyz, sparse_rgb
         print(f"Loaded {len(sparse_xyz):,} sparse points. Opening animation...")
-    make_animation(sparse_xyz, sparse_rgb, observed, display_xyz, display_rgb, images, cameras, args)
+    make_animation(sparse_xyz, sparse_rgb, observed, display_xyz, display_rgb, images, cameras, labels, args)
 
 
 if __name__ == "__main__":

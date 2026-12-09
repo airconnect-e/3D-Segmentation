@@ -7,7 +7,7 @@ CUDA extensions for the local GPU.
 #>
 [CmdletBinding()]
 param(
-    [string]$VenvDir = (Join-Path (Split-Path $PSScriptRoot -Parent) ".venv-gsplat"),
+    [string]$VenvDir = (Join-Path (Split-Path $PSScriptRoot -Parent) ".venv-gsplat311"),
     [string]$GsplatDir = (Join-Path (Split-Path $PSScriptRoot -Parent) "third_party\gsplat"),
     [string]$Python = "python"
 )

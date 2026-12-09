@@ -26,6 +26,36 @@ python render_orbit.py "C:\my\workspace\dense\fused.ply" frames
 ffmpeg -framerate 30 -i frames\f_%05d.png -c:v libx264 -pix_fmt yuv420p flythrough.mp4
 ```
 
+### Rebuild dense MVS while retaining exact per-image depth maps
+
+When a sparse model already exists, do not rerun feature extraction, matching,
+or SfM just to obtain per-image dense visibility. This entry point rebuilds
+only the dense stage and retains `stereo/depth_maps/` for later exact
+segmentation back-projection:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\rerun_dense_from_sparse.ps1 `
+  -Images ..\..\data\scenes\images `
+  -SparseModel ..\..\data\scenes\sparse\0 `
+  -Output ..\..\data\scenes\dense_visibility
+```
+
+It never overwrites a non-empty output folder.
+
+### Render dense, exact per-image visibility with segmentation labels
+
+After dense MVS and mask normalisation, render the geometric depth map from
+each displayed camera. Each frame contains only dense points supplied by that
+camera's MVS depth map; crack/joint/patching are coloured red/green/orange.
+
+```powershell
+python .\render_dense_visibility_video.py `
+  --model ..\..\data\scenes\dense_visibility\sparse `
+  --depth-maps ..\..\data\scenes\dense_visibility\stereo\depth_maps `
+  --masks ..\..\runs\yolo11m-seg\masks\semantic `
+  --output ..\..\runs\dense_visibility.mp4
+```
+
 ### View sparse cloud and COLMAP cameras without Blender
 
 ```powershell

@@ -14,6 +14,10 @@ model, so they are safe to run now.
    run.
 3. `export_labeled_ply.py` writes the final labelled cloud once fusion has
    produced one class ID per original dense-cloud point.
+4. `fuse_sparse_masks.py` performs exact multi-view voting on the COLMAP
+   sparse cloud now. It uses the observation tracks stored in `images.bin`;
+   this is the provenance-preserving option while dense depth-map provenance
+   is unavailable.
 
 ## Prepare the dense cloud now
 
@@ -61,6 +65,16 @@ python .\segmentation\normalize_yolo11_seg.py `
 The default `--class-offset 1` reserves class ID `0` for background, because
 YOLO class IDs normally start at zero.
 
+Run a trained checkpoint over the COLMAP image set before normalising it:
+
+```powershell
+python .\segmentation\run_yolo11_seg.py `
+  --weights .\runs\yolo11m-seg\weights\best.pt `
+  --images .\data\scenes\images `
+  --output .\runs\yolo11m-seg\predict `
+  --device 0
+```
+
 ### Mask2Former — semantic or panoptic segmentation
 
 Export a raw class-ID map for every image as PNG, or export raw logits / class
@@ -86,6 +100,25 @@ python .\segmentation\validate_mask_set.py `
   --masks .\model_output\masks
 ```
 
+## Fuse masks to the exact sparse COLMAP cloud
+
+This is model-independent because both normalisers emit the common class-ID
+PNG contract. Background pixels are ignored by default, so a crack/joint vote
+is not erased just because the point has background observations in other
+views. The output includes the winning class and its vote count.
+
+```powershell
+python .\segmentation\fuse_sparse_masks.py `
+  --model .\data\scenes\sparse\0 `
+  --masks .\model_output\masks `
+  --output .\runs\segmentation\sparse_segmented.ply `
+  --summary .\runs\segmentation\sparse_fusion_summary.json
+```
+
+The sparse fusion is exact with respect to COLMAP's source-image tracks. A
+dense PLY cannot offer the same provenance after stereo fusion; retain COLMAP
+`stereo/depth_maps/` when dense, per-view label back-projection is required.
+
 ## Final export contract
 
 The later multi-view fusion stage writes `point_labels.npy`, a one-dimensional
@@ -106,10 +139,11 @@ python .\segmentation\export_labeled_ply.py `
 {"0": [50, 50, 50], "1": [230, 80, 80], "2": [80, 180, 90]}
 ```
 
-The remaining implementation is the model-specific fusion adapter: it will
-read the model's masks, use COLMAP camera poses and visibility, and vote class
-scores onto each spatial tile.  Its input contract is now fixed, so it can be
-added as soon as the model's output format is known.
+Dense fusion remains a separate geometry task: it must use retained COLMAP
+depth maps (or another explicit dense visibility source), camera poses, and
+the tile index to vote masks without inventing a source camera for a fused PLY
+point. It is not model-specific: both included normalisers already produce
+the required class-ID mask contract.
 
 ## Road-scale point clouds
 

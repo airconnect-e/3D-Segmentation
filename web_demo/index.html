@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road Crack Splats</title>
+<style>
+  :root { --bg: #15171a; --panel: rgba(20, 22, 26, 0.82); --text: #eef0f2; --muted: #9aa1a9; --accent: #f2b33d; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: "Sarabun", Tahoma, sans-serif; overflow: hidden; }
+  #view { position: fixed; inset: 0; }
+  header { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+           background: var(--panel); padding: 10px 12px; border-radius: 10px; backdrop-filter: blur(6px); z-index: 10; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; font-weight: 600; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; }
+  nav a { color: var(--text); text-decoration: none; padding: 6px 12px; border-radius: 6px; background: rgba(255,255,255,0.08); font-size: 14px; }
+  nav a:hover { background: rgba(255,255,255,0.16); }
+  nav a.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
+  #cracks { display: none; border: 0; cursor: pointer; font: inherit; font-size: 14px; color: var(--text);
+            padding: 6px 12px; border-radius: 6px; background: rgba(255,255,255,0.08); }
+  #cracks:hover { background: rgba(255,255,255,0.16); }
+  #cracks.on { background: #e8463c; color: #fff; font-weight: 600; }
+  #info { margin-left: auto; color: var(--muted); font-size: 13px; }
+  footer { position: fixed; bottom: 12px; left: 12px; background: var(--panel); padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; z-index: 10; }
+  #error { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 24px; color: var(--text); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "@mkkellogg/gaussian-splats-3d": "./node_modules/@mkkellogg/gaussian-splats-3d/build/gaussian-splats-3d.module.js"
+} }
+</script>
+</head>
+<body>
+<div id="view"></div>
+<header>
+  <h1>รอยแตกถนน</h1>
+  <nav id="holes"></nav>
+  <button id="cracks" type="button" title="กด C">ไฮไลต์รอยแตก</button>
+  <span id="info"></span>
+</header>
+<footer>ลากซ้าย: หมุน · ลากขวา: เลื่อน · ล้อเมาส์: ซูม</footer>
+<div id="error"></div>
+<script type="module">
+import * as GaussianSplats3D from '@mkkellogg/gaussian-splats-3d';
+
+const HOLES = 8;
+const params = new URLSearchParams(location.search);
+const scenes = [];
+for (let i = 1; i <= HOLES; i++) scenes.push({ key: `hole=${i}`, label: `หลุม ${i}`, title: 'รอยแตกถนน', base: `splats/hole_${i}` });
+for (const c of ['a', 'b']) {
+  scenes.push({ key: `cabinet=${c}`, label: `ตู้ ${c.toUpperCase()}`, title: `ด้านในตู้ ${c.toUpperCase()}`, base: `splats/cabinet_${c}` });
+}
+const cabinet = scenes.find((s) => s.key === `cabinet=${params.get('cabinet')}`);
+const scene = cabinet || scenes[Math.min(HOLES, Math.max(1, Number(params.get('hole')) || 1)) - 1];
+const hole = scene.label;
+document.querySelector('header h1').textContent = scene.title;
+const nav = document.getElementById('holes');
+for (const s of scenes) {
+  const a = document.createElement('a');
+  a.href = `?${s.key}`;
+  a.textContent = s.label;
+  if (s === scene) a.className = 'on';
+  nav.appendChild(a);
+}
+
+// ?src=path/name (without extension) loads another export, for comparing versions.
+const base = params.get('src') || scene.base;
+
+// Supersampling: render at ss times the screen's pixel density and let the browser shrink it. Zoomed out,
+// fidelity on the cabinets went 29-30, 37-38, 41-42, 42-43 and 43-44 dB at 1x, 2x, 3x, 4x and 6x, so ?ss=
+// stops at 4. Default: on a discrete GPU, the most that keeps the drawing buffer near 32M pixels, 4x for a
+// 1920x1080 screen (hole 7 drew in 10.6 ms there on an RTX PRO 4000); on an integrated one, 2x for scenes
+// under 1.5M Gaussians and 1x above (hole 7 drew in 32 ms at 1x and 75 ms at 2x on Intel graphics).
+function gpuName() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+    const angle = name.match(/ANGLE \([^,]*,\s*(.*?)\s*\(0x/);  // "ANGLE (vendor, device (0xid) Direct3D11 ...)"
+    return angle ? angle[1].trim() : name;
+  } catch (e) {
+    return '';
+  }
+}
+
+function supersampling(gaussians, gpu, screenRatio) {
+  const widest = 16384 / (innerWidth * screenRatio);  // WebGL's largest drawing buffer
+  const asked = Number(params.get('ss'));
+  if (asked) return Math.min(4, widest, Math.max(1, asked));
+  if (/NVIDIA|GeForce|Quadro|Radeon (RX|Pro)|Arc\(TM\) A/i.test(gpu)) {
+    return Math.max(1, Math.min(4, widest, Math.floor(Math.sqrt(32e6 / (innerWidth * innerHeight)) / screenRatio)));
+  }
+  return gaussians < 1.5e6 ? 2 : 1;
+}
+
+async function start() {
+  const camera = await (await fetch(`${base}.json`)).json();
+  // The viewer reads the pixel ratio once, when it is constructed.
+  const gpu = gpuName(), screenRatio = window.devicePixelRatio || 1;
+  const ss = supersampling(camera.gaussians, gpu, screenRatio);
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => ss * screenRatio });
+  document.getElementById('info').textContent =
+    `${(camera.gaussians / 1e6).toFixed(1)} ล้านเกาเซียน · supersampling ${+ss.toFixed(2)}× · ${gpu || 'GPU ไม่ทราบชื่อ'}`;
+  const viewer = new GaussianSplats3D.Viewer({
+    rootElement: document.getElementById('view'),
+    cameraUp: camera.up,
+    initialCameraPosition: camera.position,
+    initialCameraLookAt: camera.target,
+    // A plain static server sends no cross-origin isolation headers, so no SharedArrayBuffer.
+    sharedMemoryForWorkers: false,
+    gpuAcceleratedSort: false,
+    // Zoomed out past the photos' scale, Gaussians shrink below a pixel; without this they spread to the
+    // 0.3 px blur and wash fine detail out. With it they fade instead, closer to a shrunken photo.
+    antialiased: true,
+    sphericalHarmonicsDegree: camera.shDegree || 0,  // the road keeps base colour only; the cabinets' metal needs degree 2
+    sceneRevealMode: GaussianSplats3D.SceneRevealMode.Instant,
+    // The cap is in rendered pixels; scale it so close-up splats are not clipped when supersampling.
+    maxScreenSpaceSplatSize: 1024 * ss,
+  });
+  window.viewer = viewer;  // for timing and debugging from the console
+  if (camera.limits && viewer.controls) {
+    // Keep the orbit within the views the photos covered: turned past them, the splat is haze.
+    const [ox, oy, oz] = camera.position.map((v, i) => v - camera.target[i]);
+    const dist = Math.hypot(ox, oy, oz), theta = Math.atan2(ox, oz), phi = Math.acos(oy / dist);
+    const rad = Math.PI / 180, c = viewer.controls;
+    c.minAzimuthAngle = theta - camera.limits.azimuth * rad;
+    c.maxAzimuthAngle = theta + camera.limits.azimuth * rad;
+    c.minPolarAngle = Math.max(0.1, phi - camera.limits.polar * rad);
+    c.maxPolarAngle = Math.min(Math.PI * 0.75, phi + camera.limits.polar * rad);
+    c.maxDistance = dist * camera.limits.distance;
+  }
+  await viewer.addSplatScene(`${base}.ksplat`, { showLoadingUI: true, progressiveLoad: false });
+  viewer.start();
+  await setUpCrackHighlight(viewer);
+  window.splatReady = true;  // for automated screenshots
+}
+
+// <name>.cracks.bin, from crack_labels.py: the indices (uint32) of the splats DeepCrack found on cracks, in the
+// viewer's order. The highlight tints them in the viewer's own colour data, so it costs nothing while off.
+const CRACK_RGB = [255, 40, 40], CRACK_STRENGTH = 0.8;
+
+async function setUpCrackHighlight(viewer) {
+  const response = await fetch(`${base}.cracks.bin`);
+  if (!response.ok) return;
+  const indices = new Uint32Array(await response.arrayBuffer());
+  const textures = viewer.splatMesh.getSplatDataTextures();
+  const colors = textures.baseData.colors, packed = textures.centerColors.data;
+  const count = viewer.splatMesh.getSplatCount();
+  if (!indices.length || indices[indices.length - 1] >= count) {
+    console.warn(`${base}.cracks.bin does not fit this splat (${count} splats)`);
+    return;
+  }
+  const original = new Uint8Array(indices.length * 3);
+  for (let k = 0; k < indices.length; k++) original.set(colors.subarray(indices[k] * 4, indices[k] * 4 + 3), k * 3);
+  const button = document.getElementById('cracks');
+  let on = false;
+  const set = (value) => {
+    on = value;
+    for (let k = 0; k < indices.length; k++) {
+      const o = indices[k] * 4;
+      for (let c = 0; c < 3; c++) {
+        const v = original[k * 3 + c];
+        colors[o + c] = on ? Math.round(v * (1 - CRACK_STRENGTH) + CRACK_RGB[c] * CRACK_STRENGTH) : v;
+      }
+      // As the library packs it (rgbaArrayToInteger): R | G << 8 | B << 16 | A << 24.
+      packed[o] = colors[o] | (colors[o + 1] << 8) | (colors[o + 2] << 16) | (colors[o + 3] << 24);
+    }
+    textures.centerColors.texture.needsUpdate = true;
+    button.classList.toggle('on', on);
+  };
+  button.style.display = 'inline-block';
+  button.title = `กด C · ${(indices.length / 1e3).toFixed(0)}k เกาเซียน (${(100 * indices.length / count).toFixed(1)}%)`;
+  button.addEventListener('click', () => set(!on));
+  addEventListener('keydown', (e) => { if (e.key === 'c' || e.key === 'C') set(!on); });
+  if (params.get('cracks') === '1') set(true);
+}
+
+start().catch((err) => {
+  const box = document.getElementById('error');
+  box.style.display = 'grid';
+  box.textContent = `เปิด${hole} ไม่ได้: ${err.message || err}`;
+  console.error(err);
+});
+</script>
+</body>
+</html>
