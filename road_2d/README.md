@@ -97,6 +97,8 @@ $env:CRACK_DETECTOR_PACKAGE = "D:\path\to\Road Crack 3D Segmentation\models\deep
 
 # 3. the zoomable top view with the crack layer and the ruler
 & $py -I $src\ortho_pyramid.py ortho/tiles ortho/viewer --map map/road-map.json
+#    only the cracks and their pyramid again (the photo pyramid stays), e.g. after changing --dark-k:
+& $py -I $src\ortho_pyramid.py ortho/tiles ortho/viewer --map map/road-map.json --only-cracks
 #    only the page again, after editing ortho_viewer.html:
 & $py -I $src\ortho_pyramid.py ortho/tiles ortho/viewer --map map/road-map.json --viewer-only
 
@@ -164,16 +166,28 @@ from `file://`.
   Esri's roads; the current fit is dx +1.33 m, dz −0.32 m and a turn of
   −5.62°. Distance from the walks to OSM's street lines: median 2.31 m before,
   0.31 m after (97.5% within 2 m).
+- **Crack width.** The detector paints a band about 2.5 times as wide as the
+  crack in each frame. It was taught on datasets that draw cracks wide.
+  Blending the frames makes the band about 3 times the crack: a median of
+  24 mm against a dark line of about 8 mm. `ortho_pyramid.py` therefore keeps
+  only the pixels in that band that are darker than the sound road around it.
+  That brought the crack area from 22.3 m² down to 12.2 m², out of 3,046 m² of
+  road. The detector's wide region is still reported in `pyramid.json`
+  (`detector_region_m2`), and `--no-narrow` brings it back.
 - **Crack colours on the map.** Crack area found within 5 m of the line, per
-  metre of road, averaged over 3 m. Thresholds: under 100 cm²/m blue,
-  100–1,000 cm²/m orange, 1,000 cm²/m and over red. These thresholds measure
-  the amount of cracking. They are not the Department of Highways' severity
-  levels, which go by crack width.
+  metre of road, averaged over 3 m. Thresholds: under 50 cm²/m blue,
+  50–500 cm²/m orange, 500 cm²/m and over red. 50 cm² is about 60 cm of an
+  8 mm crack in a metre of road. With them, 54% of the road's length has
+  cracks and 13% many. These thresholds measure the amount of cracking. They
+  are not the Department of Highways' severity levels, which go by crack width.
 
 ## Known limits
 
 - The detector also marks some slab joints as cracks, so some orange stretches
   are joints.
+- Where the surface is broken up (a network of cracks, spalling), the crack
+  layer stays wider than single cracks are, because the broken surface is dark
+  too. Faint hairline cracks can come out in pieces.
 - The strip view straightens the road along its line, so the edges of curved
   stretches are slightly distorted.
 - `geo_align.py` downloads OpenStreetMap ways (Overpass API) and Esri tiles
