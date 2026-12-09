@@ -148,19 +148,24 @@ for k, clip in enumerate(sorted(by_clip)):
                                   "coordinates": [[round(v_, 7) for v_ in latlon(x, z)[::-1]] for x, z in line[::4]]}})
 print("road lines:", ", ".join(f"{l['n']}: {l['length_m']} m ({len(l['sections'])} sections)" for l in road_lines), flush=True)
 
-# ---- cracks along the lines: the crack area in each metre of each line, from the crack pyramid at about 1 cm a
-# pixel (its alpha is the share of the pixel that is crack). A crack pixel counts once, for the nearest line, if
-# that is within 5 m. The page colours the lines by it.
-lv = pyr["levels"] - 1 - max(0, round(math.log2(0.012 / pyr["res_m"])))
-fpx = pyr["res_m"] * 2 ** (pyr["levels"] - 1 - lv)
+# ---- cracks along the lines: the crack area in each metre of each line, from the full-resolution crack mask
+# (ortho_pyramid.py's crack_full/), counted in cells of 4 x 4 pixels (1.2 cm at 3 mm). A cell counts once, for the
+# nearest line, if that is within 5 m. The page colours the lines by it.
+FT, B = pyr.get("crack_full_tile", 2048), 4
+fpx = pyr["res_m"] * B
 xs, zs, ws = [], [], []
-for p in (args.pyramid / "crack" / str(lv)).glob("*.webp"):
-    tx, ty = map(int, p.stem.split("_"))
-    al_ = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)[..., 3]
-    vv, uu = np.nonzero(al_)
-    xs.append(pyr["x0"] + (tx * pyr["tile"] + uu + 0.5) * fpx); zs.append(pyr["z0"] + (ty * pyr["tile"] + vv + 0.5) * fpx)
-    ws.append(al_[vv, uu] / 255.0)
+for p in (args.pyramid / "crack_full").glob("*.png"):
+    tc, tr = map(int, p.stem.split("_"))
+    m_ = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE) > 0
+    if not m_.any():
+        continue
+    m_ = np.pad(m_, ((0, -m_.shape[0] % B), (0, -m_.shape[1] % B)))
+    share = m_.reshape(m_.shape[0] // B, B, m_.shape[1] // B, B).mean(axis=(1, 3))
+    vv, uu = np.nonzero(share)
+    xs.append(pyr["x0"] + (tc * FT / B + uu + 0.5) * fpx); zs.append(pyr["z0"] + (tr * FT / B + vv + 0.5) * fpx)
+    ws.append(share[vv, uu])
 cx_ = np.c_[np.concatenate(xs), np.concatenate(zs)]; cw_ = np.concatenate(ws)
+lv = "full"
 owner_line = np.concatenate([np.full(len(l["xz"]), i) for i, l in enumerate(road_lines)])
 owner_j = np.concatenate([np.arange(len(l["xz"])) for l in road_lines])
 dist_, idx_ = cKDTree(np.concatenate([np.array(l["xz"]) for l in road_lines])).query(cx_)

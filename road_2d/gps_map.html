@@ -164,7 +164,7 @@ const LEVELS = [
   { name: "มีรอยแตก", colour: "#f59f00", weight: 6 },
   { name: "รอยแตกมาก", colour: "#e03131", weight: 7 },
 ];
-const SOME = 100, MANY = 1000; // cm² of crack in a metre of road
+const SOME = 50, MANY = 500; // cm² of crack in a metre of road (cracks narrowed to the dark line; about 60 cm of an 8 mm crack is 50)
 const levelOf = (v) => v >= MANY ? 2 : v >= SOME ? 1 : 0;
 const lines = C.lines.map((l, i) => {
   const n = l.xz.length, W = 8; // the way forward, over two metres, so the strip does not twitch
