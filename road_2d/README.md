@@ -1,5 +1,7 @@
 # Road in 2D: top view, ruler and map
 
+The whole pipeline from clip to web, its inputs and what is still missing: [PIPELINE_3D.md](PIPELINE_3D.md) (in Thai).
+
 The 2D part of the road walk: the five walk clips' road seen from straight
 above, with the cracks found on it, as
 
@@ -120,8 +122,19 @@ $env:CRACK_DETECTOR_PACKAGE = "D:\path\to\Road Crack 3D Segmentation\models\deep
 #    the model (208 MB): https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx, in _vendor\lama\
 .venv-inpaint\Scripts\python.exe -I road_2d\inpaint_road.py --viewer road_2d\web\viewer --pyramid road_2d\web\ortho\viewer `
     --model _vendor\lama\lama_fp32.onnx
-#    (on the CPU about 10 s a window; step 5 again writes the page without the fill, so run 6 after it)
+#    (on the CPU about 10 s a window; step 5 run again keeps the fill on the page while web\viewer\fill\ is there)
+
+# 7. optional, after 5: a package for road_webapp (its docs/data-format.md): one run per road line, one section per
+#    5 m panel with its straightened full-width image (3 mm a pixel), crack layer and every crack measured
+#    (about 2.5 minutes, 76 MB). Upload it as an admin on road_webapp's import page. --fill puts LaMa's fill in the images.
+python -I road_2d\export_package.py --viewer road_2d\web\viewer --pyramid road_2d\web\ortho\viewer `
+    --out road_2d\package\road2d_package.zip
 ```
+
+In the package the section images run along the road from the top down (so road_webapp's strip joins
+them in order), which turns them half round from the road viewer's: the road's right side is on the
+image's left. The grades are the road viewer's (bands_mm 10 and 75); patching and joints are not
+detected in this data, so every section reports none.
 
 The road band: per road line, the page shows the picture between the road's
 two edges only, as a straight band (in each metre, how far the picture

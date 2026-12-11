@@ -32,3 +32,6 @@ __pycache__/
 *.onnx
 *.pth
 *.ckpt
+
+# road_webapp packages written by road_2d/export_package.py (rebuilt from web/viewer)
+/road_2d/package/

@@ -4,225 +4,348 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Road Viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
   integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
-  :root { --navy: #0d2a63; --navy-2: #163b82; --ink: #13203a; --muted: #6b7486; --line: #e3e7ee; --bg: #f4f6fa;
-    --H: #e03131; --M: #f08c00; --L: #2f9e44; --none: #4b2be0; --card-l: 430px; --card-r: 345px; --head: 64px; }
+  /* road_webapp's web-ui look (frontend/src/app/globals.css, its components): ACE navy, red and white, the grade
+     colours as the only saturated things; white top bar casting a shadow; every button, chip and card with a 1 px
+     edge and a drop shadow; Prompt for headings and big figures, Noto Sans Thai for text, JetBrains Mono for figures */
+  :root {
+    --canvas: #f3f5f9; --fg: #0f1b33; --navy: #0b2152; --navy-2: #16337a; --navy-soft: #e8edf7; --accent: #d7263d;
+    --line: #dde3ed; --well: #f6f8fb; --selected: #e9eef8; --s300: #cbd5e1; --s400: #94a3b8; --s500: #64748b; --s600: #475569; --s700: #334155;
+    --high: #e5484d; --mid: #ff9f1a; --low: #3cb44b; --none: #8c959f;
+    --high-t: #c0282e; --mid-t: #a35c00; --low-t: #1f7a2e; --none-t: #5b6782;
+    --route: #4810f8; --route-edge: #200090; --route-mid: #ffb43c;
+    --img-high: #e5484d; --img-mid: #facc15; --img-low: #3cb44b;
+    --shadow-card: 0 0 0 1px rgb(11 33 82 / 0.09), 0 2px 4px rgb(11 33 82 / 0.1), 0 8px 22px -6px rgb(11 33 82 / 0.32);
+    --shadow-raised: 0 0 0 1px rgb(11 33 82 / 0.09), 0 3px 6px rgb(11 33 82 / 0.12), 0 12px 28px -8px rgb(11 33 82 / 0.4);
+    --shadow-float: 0 1px 3px rgb(11 33 82 / 0.45), 0 5px 12px -2px rgb(11 33 82 / 0.55), 0 16px 32px -8px rgb(11 33 82 / 0.75);
+    --shadow-float-on: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 2px 4px rgb(11 33 82 / 0.58), 0 7px 16px -3px rgb(11 33 82 / 0.65), 0 18px 34px -8px rgb(11 33 82 / 0.82);
+    --shadow-sheet: 0 0 0 1px rgb(11 33 82 / 0.2), 0 2px 5px rgb(11 33 82 / 0.32), 0 10px 22px -4px rgb(11 33 82 / 0.45), 0 30px 60px -12px rgb(11 33 82 / 0.78);
+    --shadow-button: 0 1px 2px rgb(11 33 82 / 0.16), 0 3px 8px -1px rgb(11 33 82 / 0.3);
+    --shadow-button-raised: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 2px 4px rgb(11 33 82 / 0.3), 0 8px 18px -4px rgb(11 33 82 / 0.6);
+    --shadow-bar: 0 1px 0 rgb(11 33 82 / 0.12), 0 2px 4px rgb(11 33 82 / 0.24), 0 6px 14px -2px rgb(11 33 82 / 0.4), 0 16px 32px -10px rgb(11 33 82 / 0.6);
+    --sans: "Noto Sans Thai", system-ui, sans-serif; --display: "Prompt", "Noto Sans Thai", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    --ease: cubic-bezier(0.4, 0, 0.2, 1); --card-l: 440px; --card-r: 348px; --head: 56px;
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; color: var(--ink); background: var(--bg);
-    font: 14px/1.45 "Segoe UI", system-ui, "Noto Sans Thai", sans-serif; }
+  html, body { margin: 0; height: 100%; color: var(--fg); background: var(--canvas); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
   button { font: inherit; color: inherit; }
-  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid #2450d6; outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(15 27 51 / 0.2) transparent; }
+  svg.i { width: 18px; height: 18px; flex: none; }
+  svg.s { width: 14px; height: 14px; flex: none; }
 
-  /* header */
-  header { position: fixed; inset: 0 0 auto 0; height: var(--head); background: var(--navy); color: #fff; display: flex;
-    align-items: center; gap: 18px; padding: 0 22px; z-index: 1100; box-shadow: 0 1px 0 rgba(255,255,255,0.06); }
-  .brand { display: flex; align-items: center; gap: 12px; padding-right: 18px; border-right: 1px solid rgba(255,255,255,0.14); }
-  .logo { width: 48px; height: 34px; border-radius: 7px; background: #fff; color: var(--navy); display: grid; place-items: center;
-    font: italic 800 16px/1 "Segoe UI", sans-serif; letter-spacing: -0.5px; }
-  .brand b { display: block; font-size: 17px; letter-spacing: 0.2px; }
-  .brand small { display: block; font: 600 10px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 3px; opacity: 0.75; }
-  nav { display: flex; gap: 6px; }
-  nav button { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 8px;
-    background: transparent; color: #dfe6f5; font-size: 16px; font-weight: 600; cursor: pointer; }
-  nav button:hover { background: rgba(255,255,255,0.1); }
-  nav button[aria-current="page"] { background: #fff; color: var(--navy); }
-  nav svg, .btn svg { width: 18px; height: 18px; flex: none; }
+  /* buttons: a clear edge and a shadow; the chosen one navy and lifted */
+  .b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--s300); border-radius: 8px;
+    background: #fff; color: var(--navy); font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: var(--shadow-button);
+    transition: background-color 240ms var(--ease), border-color 240ms var(--ease), color 240ms var(--ease), box-shadow 240ms var(--ease); }
+  .b:hover { border-color: rgb(11 33 82 / 0.4); background: var(--well); }
+  .b:active { transform: translateY(1px); box-shadow: none; }
+  .b[aria-pressed="true"], .b[aria-current="page"] { border-color: var(--navy); background: var(--navy); color: #fff; font-weight: 600; box-shadow: var(--shadow-button-raised); }
+  .b:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
+  .icon { width: 36px; height: 36px; padding: 0; color: var(--s600); }
+  .icon:hover { color: var(--navy); }
+
+  /* the top bar */
+  header { position: fixed; inset: 0 0 auto 0; height: var(--head); background: #fff; color: var(--navy); display: flex; align-items: center;
+    gap: 20px; padding: 0 20px; z-index: 1100; border-bottom: 1px solid var(--line); box-shadow: var(--shadow-bar); }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+  .brand img { height: 40px; width: auto; filter: drop-shadow(0 2px 2px rgb(11 33 82 / 0.5)) drop-shadow(0 5px 9px rgb(11 33 82 / 0.38)); }
+  .brand b { display: block; font: 600 15px/1.2 var(--display); letter-spacing: -0.01em; white-space: nowrap; }
+  .brand small { display: block; font: 9px/1.4 var(--mono); letter-spacing: 0.22em; color: var(--s500); text-transform: uppercase; }
+  .vr { width: 1px; height: 24px; background: #e2e8f0; }
+  nav { display: flex; gap: 8px; }
+  nav .b { height: 36px; padding: 0 12px; font-size: 14px; color: var(--s700); }
+  nav .b svg { color: var(--s400); }
+  nav .b[aria-current="page"] svg { color: #fff; }
   .spacer { flex: 1; }
-  .lang { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid rgba(255,255,255,0.25); border-radius: 8px; }
-  .lang button { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: #dfe6f5; cursor: pointer; font-weight: 600; }
-  .lang button[aria-pressed="true"] { background: #fff; color: var(--navy); }
-  .survey { text-align: right; line-height: 1.25; font-size: 12.5px; color: #c9d3ea; }
-  .survey b { color: #fff; font-size: 14px; }
+  .survey { display: flex; align-items: center; gap: 10px; line-height: 1.25; }
+  .survey .dot { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--navy); color: #fff;
+    border: 2px solid #fff; box-shadow: var(--shadow-button-raised); }
+  .survey b { display: block; font-size: 12px; font-weight: 500; color: var(--navy); }
+  .survey span { display: block; font-size: 12px; color: var(--s500); }
+  .lang { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--s300); border-radius: 8px; background: #fff; box-shadow: var(--shadow-button); }
+  .lang button { height: 28px; min-width: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--s500);
+    cursor: pointer; font: 600 12px var(--mono); transition: background-color 240ms var(--ease), color 240ms var(--ease); }
+  .lang button[aria-pressed="true"] { background: var(--navy); color: #fff; box-shadow: var(--shadow-button-raised); }
 
-  /* map */
-  #map { position: fixed; top: var(--head); left: 0; right: 0; bottom: 0; background: #e9ecf1; }
-  .leaflet-container { font: inherit; }
-  .grey { filter: grayscale(1) brightness(1.06) contrast(0.92); }
-  .mapbtns { position: fixed; top: calc(var(--head) + 14px); right: 16px; z-index: 1000; display: grid; gap: 10px; justify-items: end; }
-  .has-sel .mapbtns { right: calc(var(--card-r) + 32px); }
-  .btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line);
-    background: #fff; cursor: pointer; font-weight: 600; box-shadow: 0 2px 10px rgba(16,30,60,0.12); }
-  .btn:hover { background: #f3f5f9; }
-  .btn[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
-  .leaflet-bottom.leaflet-right { transition: right 0.15s; }
-  .has-sel .leaflet-bottom.leaflet-right { right: calc(var(--card-r) + 16px); }
-  .has-sel .leaflet-bottom.leaflet-left { left: calc(var(--card-l) + 16px); }
-  .crackpin { width: 30px; height: 30px; border-radius: 50%; background: var(--H); border: 2px solid #fff; display: grid; place-items: center;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
-  .crackpin svg { width: 18px; height: 18px; }
-  .crackpin.on { outline: 3px solid var(--navy); }
-  .leaflet-tooltip { font-size: 12.5px; }
+  /* the map, its streets in quiet greys so the survey's colours are the strong ones */
+  #map { position: fixed; top: var(--head); left: 0; right: 0; bottom: 0; background: #f2efe9; }
+  #map.sat { background: #1b1f1c; }
+  .leaflet-container { font-family: var(--sans); }
+  .quiet { filter: saturate(0.18) contrast(0.95) brightness(1.04); }
+  .leaflet-container .leaflet-bar { border: 1px solid #dbe1ec !important; border-radius: 10px !important; overflow: hidden; box-shadow: 0 4px 14px -6px rgb(11 33 82 / 0.35) !important; }
+  .leaflet-container .leaflet-bar a { color: var(--navy); }
+  .leaflet-container .leaflet-bar a:hover { background: var(--navy-soft); }
+  .leaflet-container .leaflet-tooltip { border: 1px solid #dbe1ec; border-radius: 6px; box-shadow: var(--shadow-float); color: var(--fg); font: 11px var(--mono); }
+  .mapbtns { position: fixed; top: calc(var(--head) + 14px); right: 14px; z-index: 1000; display: grid; gap: 10px; width: 192px;
+    transition: right 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .has-sel .mapbtns { right: calc(var(--card-r) + 26px); }
+  .mapbtns .b { height: 42px; justify-content: flex-start; padding: 0 14px; font-size: 14px; border-color: #fff; box-shadow: var(--shadow-float); }
+  .mapbtns .b[aria-pressed="true"] { border-color: var(--navy); box-shadow: var(--shadow-float-on); }
+  .leaflet-bottom.leaflet-right { transition: right 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .has-sel .leaflet-bottom.leaflet-right { right: calc(var(--card-r) + 14px); }
+  .leaflet-bottom.leaflet-left { left: calc(var(--card-l) + 14px); }
+  /* a stretch marked high: a red disc with a white crack, after the road-work signs on a route in Google Maps */
+  .crack-badge { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--high); border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); cursor: pointer; transition: transform 0.15s; }
+  .crack-badge:hover { transform: scale(1.15); }
+  .crack-badge svg { width: 19px; height: 19px; }
+  .crack-badge.on { outline: 3px solid var(--navy); outline-offset: 1px; }
+  .crack-badge.is-small { width: 20px; height: 20px; border-width: 1.5px; cursor: default; }
+  .crack-badge.is-small svg { width: 15px; height: 15px; }
 
-  /* cards */
-  .card { position: fixed; z-index: 1000; background: #fff; border-radius: 14px; box-shadow: 0 6px 28px rgba(16,30,60,0.18); }
-  .summary { top: calc(var(--head) + 14px); left: 16px; width: 330px; padding: 16px 18px; }
-  .has-sel .summary { display: none; }
-  .summary h2 { margin: 0; font-size: 16px; }
-  .summary .muted { color: var(--muted); font-size: 12.5px; }
-  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
-  .kpis div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
-  .kpis b { display: block; font-size: 20px; }
-  .kpis span { font-size: 11.5px; color: var(--muted); }
-  .legend { display: grid; gap: 6px; font-size: 13px; }
-  .legend span { display: flex; align-items: center; gap: 8px; }
-  .legend i { width: 24px; height: 6px; border-radius: 3px; flex: none; }
-  .legend em { margin-left: auto; color: var(--muted); font-style: normal; font-size: 12px; }
-  .hint { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
+  /* panels over the map */
+  .sheet { position: fixed; z-index: 1000; background: #fff; border-radius: 16px; box-shadow: var(--shadow-sheet); }
+  .sheet-in { animation: sheet-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+  @media (prefers-reduced-motion: reduce) { .sheet-in { animation: fade 120ms linear both; } @keyframes fade { from { opacity: 0; } } .mapbtns { transition: none; } }
+  .lbl { font-size: 12px; font-weight: 500; letter-spacing: 0.02em; color: var(--s500); }
 
-  .left { top: calc(var(--head) + 14px); left: 16px; bottom: 16px; width: var(--card-l); display: none; flex-direction: column; overflow: hidden; }
+  /* the overview: the survey's roads as runs (road_webapp's run list) */
+  .over { top: calc(var(--head) + 12px); left: 12px; bottom: 12px; width: var(--card-l); display: flex; flex-direction: column; overflow: hidden; }
+  .has-sel .over { display: none; }
+  .over .top { padding: 18px 18px 14px; border-bottom: 1px solid var(--line); }
+  .over h2 { margin: 0; font: 600 20px/1.25 var(--display); color: var(--navy); letter-spacing: -0.01em; }
+  .over .facts { margin-top: 2px; font-size: 13px; color: var(--s500); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 14px; background: var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-card); }
+  .stats div { background: #fff; padding: 10px 12px; }
+  .stats b { display: block; font: 600 20px/1.2 var(--display); color: var(--navy); }
+  .stats span { font-size: 12px; color: var(--s500); }
+  .cond { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--line); margin-top: 14px; gap: 2px; }
+  .cond i { display: block; height: 100%; }
+  .condkey { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--s600); }
+  .condkey span { display: inline-flex; align-items: center; gap: 6px; }
+  .condkey i { width: 10px; height: 10px; border-radius: 3px; }
+  .runs { flex: 1; overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; background: var(--well); }
+  .run { text-align: left; border: 0; background: #fff; border-radius: 12px; padding: 12px 14px; cursor: pointer; box-shadow: var(--shadow-card);
+    transition: box-shadow 520ms var(--ease), translate 520ms var(--ease); }
+  .run:hover { box-shadow: var(--shadow-raised); translate: 0 -2px; }
+  .run .rt { display: flex; align-items: baseline; gap: 8px; }
+  .run .rt b { font: 600 15px/1.3 var(--display); color: var(--navy); }
+  .run .rt span { margin-left: auto; font: 12px var(--mono); color: var(--s500); }
+  .run .rs { font: 11px var(--mono); color: var(--s500); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .run .cond { height: 4px; margin-top: 10px; }
+  .run .rc { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .legendbox { padding: 12px 16px; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 12.5px; color: var(--s600); }
+  .legendbox span { display: flex; align-items: center; gap: 10px; }
+  .legendbox .ln { width: 26px; height: 6px; border-radius: 3px; flex: none; box-shadow: 0 0 0 1.5px var(--route-edge); }
+  .legendbox em { margin-left: auto; font: normal 11px var(--mono); color: var(--s500); }
+
+  /* a grade, as a small white-on-colour label */
+  .grade { display: inline-flex; align-items: center; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+    color: #fff; text-transform: uppercase; white-space: nowrap; }
+  .grade.lg { padding: 4px 10px; font-size: 12px; }
+
+  /* the scan panel: the road from above, the panel under the middle of it */
+  .left { top: calc(var(--head) + 12px); left: 12px; bottom: 12px; width: var(--card-l); display: none; flex-direction: column; overflow: hidden; }
   .has-sel .left { display: flex; }
   .left.wide { width: calc(100vw - var(--card-r) - 48px); }
-  .lhead { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
-  .back { border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; }
-  .back:hover { background: #f1f3f7; }
-  .count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .sq { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: #fff; cursor: pointer; display: grid; place-items: center; }
-  .sq:hover { background: #f3f5f9; }
-  .sq svg { width: 16px; height: 16px; }
-  .sevbar { height: 4px; background: var(--none); }
-  .stage { position: relative; flex: 1; min-height: 0; background: #e6e9ef; }
-  #strip { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; outline: none; }
+  .lhead { display: flex; align-items: center; gap: 4px; padding: 14px; border-bottom: 1px solid #e2e8f0; }
+  .lhead .back { height: 36px; padding: 0 10px; font-size: 12px; }
+  .count { margin-left: auto; margin-right: 6px; font: 12px var(--mono); color: var(--s500); }
+  .stage { position: relative; flex: 1; min-height: 0; background: #000; }
+  #strip { position: absolute; top: 0; left: 0; bottom: 0; right: 12px; width: calc(100% - 12px); height: 100%; touch-action: none; cursor: grab; display: block; outline: none; }
   #strip.held { cursor: grabbing; }
-  .badge { position: absolute; top: 12px; right: 12px; padding: 4px 12px; border-radius: 7px; color: #fff; font-weight: 800; font-size: 14px;
-    letter-spacing: 0.5px; background: var(--none); pointer-events: none; }
-  .imgbtns { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; gap: 8px; }
-  .imgbtns button { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer;
-    display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
-  .imgbtns button[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
-  .imgbtns svg { width: 15px; height: 15px; }
+  #strip.measuring { cursor: crosshair; }
+  .rail { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; background: rgb(0 0 0 / 0.7); cursor: pointer; }
+  .rail canvas { display: block; width: 100%; height: 100%; }
+  .rail .thumb { position: absolute; left: 0; right: 0; border: 1px solid #fff; border-radius: 2px; background: rgb(255 255 255 / 0.25); pointer-events: none; }
+  .reading { position: absolute; top: 50%; left: 0; right: 12px; display: flex; align-items: center; pointer-events: none; }
+  .reading .tri { width: 0; height: 0; border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-left: 8px solid var(--accent); }
+  .reading .rl { flex: 1; height: 1px; background: rgb(255 255 255 / 0.45); }
+  .reading .rv { margin-right: 6px; border-radius: 4px; background: rgb(0 0 0 / 0.7); padding: 2px 6px; font: 500 11px var(--mono); color: #fff; }
+  .stage .gb { position: absolute; top: 12px; right: 24px; pointer-events: none; }
+  .stage .full { position: absolute; right: 24px; bottom: 12px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px;
+    background: rgb(255 255 255 / 0.95); padding: 4px 10px; font-size: 12px; font-weight: 500; color: var(--navy); cursor: pointer;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
+  .stage .full:hover { background: #fff; }
+  .stage .full[aria-pressed="true"] { background: var(--navy); color: #fff; }
+  .show { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; border-bottom: 1px solid #e2e8f0; }
+  .show .lbl { margin-right: 4px; flex: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; font-size: 12px; flex: none; }
+  .chip .sw { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.6); }
+  .chip .n { font-family: var(--mono); color: var(--s500); }
+  .chip[aria-pressed="true"] .n { color: rgb(255 255 255 / 0.7); }
 
-  .right { top: calc(var(--head) + 14px); right: 16px; width: var(--card-r); padding: 18px; display: none; max-height: calc(100vh - var(--head) - 30px); overflow: auto; }
+  /* what the panel found, beside the map (road_webapp's ScanDetails) */
+  .right { top: calc(var(--head) + 12px); right: 12px; width: var(--card-r); padding: 16px; display: none; max-height: calc(100vh - var(--head) - 24px); overflow: auto; }
   .has-sel .right { display: block; }
-  .toprow { display: flex; justify-content: space-between; align-items: flex-start; }
-  .lbl { color: var(--muted); font-size: 13px; }
-  .big { font-size: 42px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; }
-  .big small { font-size: 16px; color: var(--muted); font-weight: 600; letter-spacing: 0; margin-left: 4px; }
+  .toprow { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+  .big { font: 600 38px/1 var(--display); letter-spacing: -0.02em; color: var(--navy); font-variant-numeric: tabular-nums; }
+  .big small { margin-left: 4px; font: 400 16px var(--display); color: var(--s500); letter-spacing: 0; }
   .chain { text-align: right; }
-  .chain b { display: block; font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .chain span { font-size: 11px; color: var(--muted); }
-  .bar { position: relative; height: 8px; border-radius: 4px; background: #eef0f4; margin: 18px 0 6px; }
-  .bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
-  .bar .knob { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--H); }
-  .ticks { position: relative; height: 14px; font: 10.5px ui-monospace, Consolas, monospace; color: var(--muted); }
-  .ticks span { position: absolute; transform: translateX(-50%); }
-  .ticks span:first-child { transform: none; } .ticks span:last-child { transform: translateX(-100%); }
-  .box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 16px; }
+  .chain b { display: block; font: 600 20px/1.3 var(--mono); color: var(--navy-2); }
+  .chain span { font-size: 12px; color: var(--s500); }
+  .gauge { position: relative; height: 16px; margin-top: 16px; }
+  .gauge .zones { position: absolute; left: 0; right: 0; top: 3px; bottom: 1px; display: flex; gap: 2px; }
+  .gauge .zones span { flex: 1; }
+  .gauge .base { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--s400); }
+  .gauge .tk { position: absolute; bottom: 0; height: 100%; width: 1px; background: var(--s400); }
+  .gauge .needle { position: absolute; top: -2px; bottom: -2px; width: 3px; border-radius: 999px; transform: translateX(-50%); transition: left 300ms var(--ease); }
+  .gticks { position: relative; height: 12px; margin-top: 6px; font: 11px var(--mono); color: var(--s500); }
+  .gticks span { position: absolute; }
+  .box { border-radius: 10px; background: #fff; padding: 14px; margin-top: 16px; box-shadow: var(--shadow-card); }
   .coordhead { display: flex; align-items: center; gap: 6px; }
   .coordhead .lbl { flex: 1; }
-  .mini { height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: 12.5px;
-    text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; }
-  .mini:hover { background: #f3f5f9; }
-  .coords { margin-top: 8px; font-size: 13.5px; }
-  .when { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
-  .grid2 .box { margin: 0; }
-  .val { font-size: 19px; font-weight: 700; margin-top: 4px; }
-  .val small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 3px; }
-  .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
-  .hml { font: 600 11.5px ui-monospace, Consolas, monospace; margin-top: 2px; }
-  .pid { margin-top: 14px; font-size: 11.5px; color: var(--muted); }
+  .mini { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; text-decoration: none; color: var(--s600); }
+  .mini.link { color: var(--navy-2); }
+  .mini:hover { color: var(--navy); background: #fff; }
+  .coords { margin-top: 6px; font-size: 12px; color: #1e293b; }
+  .when { font-size: 12px; color: var(--s500); margin-top: 4px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 16px; background: var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-card); }
+  .metrics > div { background: #fff; padding: 12px; }
+  .val { margin-top: 4px; font: 600 18px/1.25 var(--display); color: var(--navy); font-variant-numeric: tabular-nums; }
+  .val small { font: 400 12px var(--sans); color: var(--s500); margin-left: 2px; }
+  .sub { font-size: 12px; color: var(--s500); margin-top: 2px; }
+  .hml { font: 12px var(--mono); margin-top: 2px; }
+  .pid { margin-top: 12px; font: 11px var(--mono); color: var(--s500); }
 
-  /* repair list */
-  #listView { position: fixed; top: var(--head); left: 0; right: 0; bottom: 0; background: var(--bg); z-index: 1050; overflow: auto; padding: 24px 28px; display: none; }
+  /* the repair list, a page of its own */
+  #listView { position: fixed; top: var(--head); left: 0; right: 0; bottom: 0; background: var(--canvas); z-index: 1050; overflow: auto; display: none; }
   .list-open #listView { display: block; }
-  #listView h2 { margin: 0 0 4px; font-size: 20px; }
-  .chips { display: flex; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
-  .chips button { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-weight: 600; }
-  .chips button[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
-  table { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(16,30,60,0.08); }
-  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  th { background: #f8f9fc; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  .phead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 32px 32px 20px; }
+  .eyebrow { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font: 600 11px var(--mono); letter-spacing: 0.25em; color: var(--accent); text-transform: uppercase; }
+  .eyebrow i { width: 20px; height: 2px; background: var(--accent); }
+  .phead h2 { margin: 0; font: 600 28px/1.2 var(--display); color: var(--navy); letter-spacing: -0.01em; }
+  .phead p { margin: 4px 0 0; max-width: 760px; font-size: 14px; color: var(--s500); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chips .b { height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; }
+  .tablewrap { margin: 0 32px 32px; background: #fff; border-radius: 12px; box-shadow: var(--shadow-card); overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 13.5px; }
+  th { background: var(--well); font-size: 12px; color: var(--s500); font-weight: 500; letter-spacing: 0.02em; }
   tr:last-child td { border-bottom: 0; }
-  tbody tr:hover { background: #f8f9fc; }
+  tbody tr { cursor: pointer; transition: background-color 240ms var(--ease); }
+  tbody tr:hover { background: var(--selected); }
   td.num, th.num { text-align: right; }
-  .tag { display: inline-block; min-width: 64px; text-align: center; padding: 2px 8px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 12px; }
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #13203a; color: #fff; padding: 8px 16px; border-radius: 8px;
-    z-index: 1200; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  td.mono { font-size: 12.5px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--navy); color: #fff; padding: 8px 16px; border-radius: 8px;
+    z-index: 1200; opacity: 0; transition: opacity 0.2s; pointer-events: none; box-shadow: var(--shadow-float); font-size: 13px; }
   .toast.show { opacity: 1; }
+  @media (max-width: 1100px) { .survey > div { display: none; } }
   @media (max-width: 900px) {
-    :root { --card-l: calc(100vw - 32px); --card-r: calc(100vw - 32px); }
-    .survey, .brand small { display: none; }
-    .right { top: auto; bottom: 16px; max-height: 40vh; }
-    .left { bottom: calc(40vh + 30px); }
+    :root { --card-l: calc(100vw - 24px); --card-r: calc(100vw - 24px); }
+    .brand small, .survey, .vr { display: none; }
+    header { gap: 10px; padding: 0 10px; }
+    nav .b span { display: none; }
+    .right { top: auto; bottom: 12px; max-height: 40vh; }
+    .left { bottom: calc(40vh + 24px); }
+    .over { bottom: auto; max-height: 55vh; }
+    .mapbtns { width: auto; } .mapbtns .b span { display: none; }
+    .has-sel .mapbtns { right: 14px; top: auto; bottom: calc(40vh + 24px); }
+    .leaflet-bottom.leaflet-left { left: 0; }
+    .phead { padding: 20px 16px 14px; } .tablewrap { margin: 0 12px 16px; }
   }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">RV</div><div><b>Road Viewer</b><small>INSPECTION · 2D</small></div></div>
+  <a class="brand" href="#" id="home"><img alt="ACE" width="57" height="40" src="data:image/png;base64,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"><span><b>Road Viewer</b><small>Inspection · 2D</small></span></a>
+  <div class="vr"></div>
   <nav>
-    <button type="button" id="navMap" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-t="map"></span></button>
-    <button type="button" id="navList"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg><span data-t="repair"></span></button>
+    <button type="button" class="b" id="navMap" aria-current="page"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg><span data-t="map"></span></button>
+    <button type="button" class="b" id="navList"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3Zm0 7v4m0 3v.01"/></svg><span data-t="repair"></span></button>
   </nav>
   <div class="spacer"></div>
-  <div class="survey" id="survey"></div>
+  <div class="survey"><span class="dot"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span><div id="survey"></div></div>
+  <div class="vr"></div>
   <div class="lang" role="group" aria-label="Language">
-    <button type="button" data-lang="th" aria-pressed="true">ไทย</button><button type="button" data-lang="en" aria-pressed="false">EN</button>
+    <button type="button" data-lang="th" aria-pressed="true">TH</button><button type="button" data-lang="en" aria-pressed="false">EN</button>
   </div>
 </header>
 
 <div id="map"></div>
 <div class="mapbtns">
-  <button type="button" class="btn" id="satBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span data-t="satellite"></span></button>
-  <button type="button" class="btn" id="unsBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20L9 4M15 4l4 16" stroke-dasharray="3 3"/></svg><span data-t="unsurveyed"></span></button>
+  <button type="button" class="b" id="satBtn" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span data-t="satellite"></span></button>
+  <button type="button" class="b" id="unsBtn" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 20 9 4M15 4l3 16M11.5 8v.01M12 13v.01M12.5 18v.01"/></svg><span data-t="unsurveyed"></span></button>
 </div>
 
-<section class="card summary" id="summary">
-  <h2 data-t="surveyTitle"></h2>
-  <div class="muted" id="sumFacts"></div>
-  <div class="kpis" id="kpis"></div>
-  <div class="legend" id="legend"></div>
-  <p class="hint" data-t="hint"></p>
+<section class="sheet over sheet-in" id="over">
+  <div class="top">
+    <h2 data-t="surveyTitle"></h2>
+    <div class="facts" id="sumFacts"></div>
+    <div class="stats" id="kpis"></div>
+    <div class="cond" id="cond"></div>
+    <div class="condkey" id="condKey"></div>
+  </div>
+  <div class="runs" id="runs"></div>
+  <div class="legendbox" id="legend"></div>
 </section>
 
-<section class="card left" id="left" aria-label="Top view">
+<section class="sheet left" id="left" aria-label="Top view">
   <div class="lhead">
-    <button type="button" class="back" id="back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg><span data-t="thisRun"></span></button>
+    <button type="button" class="b back" id="back"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span data-t="thisRun"></span></button>
     <span class="count" id="count"></span>
-    <button type="button" class="sq" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <button type="button" class="sq" id="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></button>
-    <button type="button" class="sq" id="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button type="button" class="b icon" id="prev" aria-label="Previous"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button type="button" class="b icon" id="next" aria-label="Next"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+    <button type="button" class="b icon" id="close" aria-label="Close"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
-  <div class="sevbar" id="sevbar"></div>
   <div class="stage">
     <canvas id="strip" tabindex="0"></canvas>
-    <span class="badge" id="badge"></span>
-    <div class="imgbtns">
-      <button type="button" id="fullBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M11 8v6M8 11h6"/></svg><span data-t="fullImage"></span></button>
-      <button type="button" id="fillBtn" aria-pressed="true" hidden><span data-t="filled"></span></button>
-      <button type="button" id="origBtn" aria-pressed="false"><span data-t="original"></span></button>
-    </div>
+    <div class="reading" aria-hidden="true"><span class="tri"></span><span class="rl"></span><span class="rv" id="reading"></span></div>
+    <div class="rail" id="rail"><canvas id="railCv"></canvas><span class="thumb" id="thumb"></span></div>
+    <span class="gb"><span class="grade lg" id="badge"></span></span>
+    <button type="button" class="full" id="fullBtn" aria-pressed="false"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"/></svg><span data-t="fullImage"></span></button>
+  </div>
+  <div class="show">
+    <span class="lbl" data-t="show"></span>
+    <button type="button" class="b chip" id="crackBtn" aria-pressed="true"><span class="sw" style="background:linear-gradient(90deg,var(--img-low) 0 33%,var(--img-mid) 33% 66%,var(--img-high) 66%)"></span><span data-t="cracks"></span><span class="n" id="crackN"></span></button>
+    <button type="button" class="b chip" disabled><span class="sw" style="background:#a855f7"></span><span data-t="patching"></span><span class="n">–</span></button>
+    <button type="button" class="b chip" disabled><span class="sw" style="background:#2563eb"></span><span data-t="joints"></span><span class="n">–</span></button>
+    <button type="button" class="b chip" id="fillBtn" aria-pressed="true" title="LaMa" hidden><span class="sw" style="background:#9aa3ad"></span><span data-t="filled"></span></button>
+    <button type="button" class="b chip" id="rulerBtn" aria-pressed="true"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2"/></svg><span data-t="ruler"></span></button>
+    <button type="button" class="b chip" id="measureBtn" aria-pressed="false"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 20 4M4 20v-5M4 20h5M20 4v5M20 4h-5"/></svg><span data-t="measure"></span></button>
   </div>
 </section>
 
-<section class="card right" id="right">
+<section class="sheet right" id="right">
   <div class="toprow">
-    <div><div class="lbl" data-t="maxWidth"></div><div class="big" id="maxW"></div></div>
-    <div class="chain"><div class="lbl" data-t="chainage"></div><b id="chain"></b><span data-t="chainNote"></span></div>
+    <div>
+      <div style="margin-bottom:6px"><span class="grade" id="badge2"></span></div>
+      <div class="lbl" data-t="maxWidth"></div>
+      <div class="big" id="maxW"></div>
+    </div>
+    <div class="chain" id="chainBox"><div class="lbl" data-t="chainage"></div><b id="chain"></b><span data-t="chainNote"></span></div>
   </div>
-  <div class="bar"><div class="fill" id="barFill"></div><div class="knob" id="knob"></div></div>
-  <div class="ticks" id="ticks"></div>
+  <div class="gauge" id="gauge" role="img">
+    <div class="zones"><span style="background:#3cb44b26"></span><span style="background:#ff9f1a26"></span><span style="background:#e5484d26"></span></div>
+    <div class="base"></div><span class="tk" style="left:33.333%"></span><span class="tk" style="left:66.667%"></span>
+    <span class="needle" id="needle"></span>
+  </div>
+  <div class="gticks" id="gticks"></div>
   <div class="box">
-    <div class="coordhead"><span class="lbl" data-t="coords"></span><button type="button" class="mini" id="copy" data-t="copy"></button><a class="mini" id="gmaps" target="_blank" rel="noreferrer">Google Maps ↗</a></div>
+    <div class="coordhead"><span class="lbl" data-t="coords"></span><button type="button" class="b mini" id="copy" data-t="copy"></button><a class="b mini link" id="gmaps" target="_blank" rel="noreferrer">Google Maps ↗</a></div>
     <div class="coords mono" id="coords"></div>
     <div class="when" id="when"></div>
   </div>
-  <div class="grid2">
-    <div class="box"><div class="lbl" data-t="cracks"></div><div class="val" id="nCracks"></div><div class="hml" id="hml"></div></div>
-    <div class="box"><div class="lbl" data-t="totalLength"></div><div class="val" id="totLen"></div><div class="sub" id="density"></div></div>
-    <div class="box"><div class="lbl" data-t="crackArea"></div><div class="val" id="area"></div><div class="sub" id="areaNote"></div></div>
-    <div class="box"><div class="lbl" data-t="roadWidth"></div><div class="val" id="roadW"></div><div class="sub" id="roadNote"></div></div>
+  <div class="metrics">
+    <div><div class="lbl" data-t="cracks"></div><div class="val" id="nCracks"></div><div class="hml" id="hml"></div></div>
+    <div><div class="lbl" data-t="totalLength"></div><div class="val" id="totLen"></div><div class="sub" id="density"></div></div>
+    <div><div class="lbl" data-t="crackArea"></div><div class="val" id="area"></div><div class="sub" id="areaNote"></div></div>
+    <div><div class="lbl" data-t="roadWidth"></div><div class="val" id="roadW"></div><div class="sub" id="roadNote"></div></div>
+    <div><div class="lbl" data-t="patching"></div><div class="val">–</div><div class="sub" data-t="notDetected"></div></div>
+    <div><div class="lbl" data-t="joints"></div><div class="val">–</div><div class="sub" data-t="notDetected"></div></div>
   </div>
-  <div class="pid mono" id="pid"></div>
+  <div class="pid" id="pid"></div>
 </section>
 
 <section id="listView">
-  <h2 data-t="repairTitle"></h2>
-  <div class="lbl" id="listNote"></div>
-  <div class="chips" id="chips"></div>
-  <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+  <div class="phead">
+    <div>
+      <p class="eyebrow"><i></i><span data-t="repairEyebrow"></span></p>
+      <h2 data-t="repairTitle"></h2>
+      <p id="listNote"></p>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
 </section>
 <div class="toast" id="toast"></div>
 
@@ -232,39 +355,44 @@
 const C = __CONFIG__;
 const $ = (id) => document.getElementById(id);
 
-// ---- words, in Thai and English
+// ---- words, in Thai and English (road_webapp's where it has them)
 const WORDS = {
-  th: { map: "แผนที่", repair: "รายการซ่อม", satellite: "ดาวเทียม", unsurveyed: "ยังไม่สำรวจ", surveyTitle: "การสำรวจถนน",
-    hint: "คลิกที่เส้นหรือหมุดเพื่อดูภาพถนนจากด้านบน เต็มความกว้างถนน", thisRun: "การสำรวจนี้", fullImage: "ขยายภาพ",
-    original: "ภาพต้นฉบับ", filled: "เติมถนน (LaMa)", maxWidth: "ความกว้างสูงสุด", chainage: "Chainage", chainNote: "กม.+ม. จากจุดเริ่มคลิป",
-    coords: "พิกัด", copy: "คัดลอก", copied: "คัดลอกพิกัดแล้ว", cracks: "รอยแตก", crackUnit: "รอย", totalLength: "ความยาวรวม",
-    crackArea: "พื้นที่รอยแตก", roadWidth: "ความกว้างถนน", repairTitle: "รายการซ่อม",
-    none: "ไม่พบ", sevName: ["ไม่พบ", "LOW", "MEDIUM", "HIGH"], all: "ทั้งหมด", clip: "คลิป", panels: "ช่วง",
-    km: "ระยะสำรวจ", panelsH: "ช่วงระดับ H", panelsM: "ช่วงระดับ M", view: "ดู",
-    colId: "รหัส", colClip: "คลิป", colChain: "Chainage", colSev: "ระดับ", colCracks: "รอยแตก H·M·L", colLen: "ยาว (ม.)",
+  th: { map: "แผนที่", repair: "จุดที่ต้องซ่อม", satellite: "ดาวเทียม", unsurveyed: "ถนนที่ยังไม่สำรวจ", surveyTitle: "การสำรวจถนน",
+    thisRun: "รอบนี้", fullImage: "เปิดภาพเต็ม", closeFull: "ย่อภาพ", show: "แสดง", filled: "เติมถนน",
+    ruler: "ไม้บรรทัด", measure: "วัดระยะ", measureHint: "ลากบนภาพเพื่อวัด · Esc ล้าง", along: "ตามถนน", across: "ขวางถนน",
+    maxWidth: "กว้างสุด", chainage: "ระยะจากจุดเริ่ม", chainNote: "กม.+ม. จากจุดเริ่ม", coords: "พิกัด", copy: "คัดลอก", copied: "คัดลอกพิกัดแล้ว",
+    cracks: "รอยแตก", crackUnit: "รอย", totalLength: "ความยาวรวม", crackArea: "พื้นที่รอยแตก", roadWidth: "ความกว้างถนน",
+    patching: "รอยปะ", joints: "รอยต่อ", notDetected: "ไม่ได้ตรวจในข้อมูลชุดนี้",
+    repairTitle: "จุดที่ต้องซ่อม", repairEyebrow: "Repair list", grade: { 0: "ไม่มีรอยแตก", 1: "low", 2: "mid", 3: "high" },
+    all: "ทั้งหมด", clip: "คลิป", line: "เส้น", panels: "ช่วง", km: "ระยะสำรวจ", unitM: "ม.", unitM2: "ตร.ม.", unitCm2: "ตร.ซม.",
+    toRepair: "ต้องซ่อม", inspected: "สำรวจแล้ว", ok: "ไม่ต้องซ่อม",
+    colId: "รหัส", colLine: "เส้น", colChain: "ระยะ", colSev: "ระดับ", colCracks: "รอยแตก H·M·L", colLen: "ยาว (ม.)",
     colMax: "กว้างสุด (มม.)", colDen: "M+H ม./ตร.ม.", colArea: "พื้นที่ (ตร.ซม.)",
-    legendNone: "ไม่พบหรือระดับ L", legendM: "ระดับ M", legendH: "ระดับ H",
+    legendRoute: "สำรวจแล้ว", legendMid: "รอยแตก mid / high", legendHigh: "ช่วงที่เป็น high", from: "เริ่ม",
     unsLoading: "กำลังโหลดถนนจาก OpenStreetMap…", unsFail: "โหลดถนนจาก OpenStreetMap ไม่ได้", unsNone: "ไม่พบถนนที่ยังไม่สำรวจในบริเวณนี้" },
   en: { map: "Map", repair: "Repair list", satellite: "Satellite", unsurveyed: "Unsurveyed", surveyTitle: "Road survey",
-    hint: "Click a line or a pin to see the road from above, its full width", thisRun: "This run", fullImage: "Open full image",
-    original: "Original image", filled: "Inpainted (LaMa)", maxWidth: "Max width", chainage: "Chainage", chainNote: "km+m from the clip's start",
-    coords: "Coordinates", copy: "Copy", copied: "Coordinates copied", cracks: "Cracks", crackUnit: "cracks", totalLength: "Total length",
-    crackArea: "Crack area", roadWidth: "Road width", repairTitle: "Repair list",
-    none: "None", sevName: ["NONE", "LOW", "MEDIUM", "HIGH"], all: "All", clip: "Clip", panels: "panels",
-    km: "Surveyed", panelsH: "H panels", panelsM: "M panels", view: "View",
-    colId: "ID", colClip: "Clip", colChain: "Chainage", colSev: "Severity", colCracks: "Cracks H·M·L", colLen: "Length (m)",
+    thisRun: "This run", fullImage: "Open full image", closeFull: "Smaller", show: "Show", filled: "Inpainted",
+    ruler: "Ruler", measure: "Measure", measureHint: "Drag on the picture to measure · Esc clears", along: "along", across: "across",
+    maxWidth: "Max width", chainage: "Chainage", chainNote: "km+m from the start", coords: "Coordinates", copy: "Copy", copied: "Coordinates copied",
+    cracks: "Cracks", crackUnit: "cracks", totalLength: "Total length", crackArea: "Crack area", roadWidth: "Road width",
+    patching: "Patching", joints: "Joints", notDetected: "not detected in this data",
+    repairTitle: "Repair list", repairEyebrow: "Repair list", grade: { 0: "no cracks", 1: "low", 2: "mid", 3: "high" },
+    all: "All", clip: "Clip", line: "Line", panels: "sections", km: "Surveyed", unitM: "m", unitM2: "m²", unitCm2: "cm²",
+    toRepair: "To repair", inspected: "Inspected", ok: "Nothing to repair",
+    colId: "ID", colLine: "Line", colChain: "Chainage", colSev: "Grade", colCracks: "Cracks H·M·L", colLen: "Length (m)",
     colMax: "Max width (mm)", colDen: "M+H m/m²", colArea: "Area (cm²)",
-    legendNone: "None or L", legendM: "Severity M", legendH: "Severity H",
+    legendRoute: "Surveyed", legendMid: "Mid / high cracks", legendHigh: "Marked high", from: "from",
     unsLoading: "Loading streets from OpenStreetMap…", unsFail: "Could not load streets from OpenStreetMap", unsNone: "No unsurveyed streets nearby" },
 };
 let lang = localStorage.getItem("rv-lang") || "th";
 const w = (k) => WORDS[lang][k];
-const SEVC = ["var(--none)", "var(--L)", "var(--M)", "var(--H)"];
-const SEVHEX = ["#4b2be0", "#2f9e44", "#f08c00", "#e03131"];
-const LINEC = (sev) => sev >= 3 ? SEVHEX[3] : sev === 2 ? SEVHEX[2] : SEVHEX[0];
+// road_webapp's grade colours: fills, and their darker twins for text on white
+const GRADE = ["#8c959f", "#3cb44b", "#ff9f1a", "#e5484d"], GRADE_TEXT = ["#5b6782", "#1f7a2e", "#a35c00", "#c0282e"];
+const ROUTE = { line: "#4810f8", edge: "#200090", mid: "#ffb43c" };
 const fmt = (v, d = 0) => Number(v).toLocaleString(lang === "th" ? "th-TH" : "en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
 const chainage = (m) => `${Math.floor(m / 1000)}+${String(Math.floor(m % 1000)).padStart(3, "0")}`;
 const dateText = (d) => d ? `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : "";
+const gradeChip = (sev, lg = false) => `<span class="grade${lg ? " lg" : ""}" style="background:${GRADE[sev]}">${w("grade")[sev]}</span>`;
 function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 1800); }
 
 // ---- the map
@@ -274,15 +402,15 @@ L.control.scale({ imperial: false, maxWidth: 140, position: "bottomleft" }).addT
 // Esri's tiles work from a page opened as a file; OpenStreetMap's and CARTO's refuse it (no referrer)
 const esri = (name, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`,
   { maxNativeZoom: 19, maxZoom: 21, ...o });
-// Esri's grey canvas has tiles to zoom 16 only, so it blurs close in; its street map goes to 19, made grey here
 const bases = {
-  light: esri("World_Street_Map", { className: "grey", attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }),
+  light: esri("World_Street_Map", { className: "quiet", attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }),
   sat: esri("World_Imagery", { attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
 };
 let base = bases.light.addTo(map);
 $("satBtn").onclick = (e) => {
   const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
   map.removeLayer(base); base = (on ? bases.sat : bases.light).addTo(map);
+  $("map").classList.toggle("sat", on);
   e.currentTarget.setAttribute("aria-pressed", String(on));
 };
 
@@ -321,26 +449,29 @@ const slice = (l, s0, s1) => {
 };
 const lineLayer = L.layerGroup().addTo(map), pinLayer = L.layerGroup().addTo(map);
 const pins = [];
-const CRACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l4 3-2 4 5 2 1 4M12 21l3-5 4 1M20 5l-5 4 2 3"/></svg>';
+// road_webapp's high badge: a branching crack traced from a drawing (lib/grades.ts BADGE_ICON)
+const BADGE_ICON = '<svg viewBox="0 0 200 200" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"><path d="M79 89l-11-6 9 7-1 2-4 3 0-1-15-4-6 5-5 6 12-10 15 5 6-5-1 0zM0 51l24-1 18 8 29-3 9 4 6 0 7 9-3 15-2 5-7 2-2 0 21 3 7 4 7 6 4 7 5 5-12 0 12 1 0 2-2 6-1-1-14 4 0 2-2 6-1 7 2-7 2-6 2-1 13-4 3-4-3 28-2 3-12 10 6 8-3-6 1-1 14-12 0-2 1-2 5 5 10 0 5 8 14 5 6 8-5-9-15-5-4-9-11 1-4-4-1-1 3-15 2-4 11 7 28-1 10 26 2 9 14 12-12-12-3-20-1-8 0-3-2-4-2-6-5 1-25 4 0-1-4-2-9-8-6-4-1 1-3-8-2-7 2-5 12 2 11-5 14 4 15 8 10 1 14 8-9-6-4-5-2 0-10-1-25-15 5-3 5 0 4 6 7 5 5-2-5 1-8-5-2-5-6-2-9 7-1-1-20 7 0-2-10-3-14-11-1 1-1-7 1-5 19-17 12 2 6 9-7 0 9 2-3-4-4-8-11-2 3-3-3-4-1-6-12-17 8 15 2 10-1 3-6 5-13 9 0-2-7-11-1-4-2 0-11-3-14-11 2-8-3 8 15 12 9 3 1 4-1 2-1-1-1 0-3 0-6-1-2-1-2 1 0-1-13-6-12 1 12 0 10 4 1 1-1 2-24 4-1-1-12-4-9-5-3 2-7 2z"/></svg>';
+// the route as road_webapp draws it, after a route in Google Maps: a blue line with a dark edge, orange where the
+// cracks are mid or high, and a red badge on every stretch marked high
 for (const l of lines) {
-  L.polyline(l.latlngs, { color: "#fff", weight: 10, opacity: 0.9, interactive: false }).addTo(lineLayer);
-  L.polyline(l.latlngs, { color: SEVHEX[0], weight: 6, opacity: 1, interactive: false }).addTo(lineLayer);
+  L.polyline(l.latlngs, { color: ROUTE.edge, weight: 9, opacity: 1, interactive: false, lineCap: "round", lineJoin: "round" }).addTo(lineLayer);
+  L.polyline(l.latlngs, { color: ROUTE.line, weight: 6, opacity: 1, interactive: false, lineCap: "round", lineJoin: "round" }).addTo(lineLayer);
   for (let k = 0; k < l.count; k++) {
     const p = panels[l.first + k];
-    if (p.sev >= 2) L.polyline(slice(l, p.s0, p.s1), { color: LINEC(p.sev), weight: 6, opacity: 1, interactive: false }).addTo(lineLayer);
+    if (p.sev >= 2) L.polyline(slice(l, p.s0, p.s1), { color: ROUTE.mid, weight: 6, opacity: 1, interactive: false }).addTo(lineLayer);
   }
   const hit = L.polyline(l.latlngs, { color: "#000", weight: 26, opacity: 0 }).addTo(lineLayer);
   hit.bindTooltip("", { sticky: true, direction: "top", offset: [0, -10] });
   hit.on("mousemove", (e) => {
     const p = panelAt(l, nearest(l, toMap(e.latlng)));
-    hit.setTooltipContent(`${w("clip")} ${l.n} · ${chainage((p.s0 + p.s1) / 2)} · <b style="color:${SEVHEX[p.sev]}">${w("sevName")[p.sev]}</b>`
+    hit.setTooltipContent(`${w("line")} ${l.n} · ${chainage((p.s0 + p.s1) / 2)} · <b style="color:${GRADE_TEXT[p.sev]}">${w("grade")[p.sev]}</b>`
       + ` · ${p.cracks} ${w("crackUnit")}`);
   });
   hit.on("click", (e) => { const s = nearest(l, toMap(e.latlng)); select(panelIndex(l, s), s); });
 }
 panels.forEach((p, i) => {
   if (p.sev < 3) return;
-  const m = L.marker(toLatLng(p.at[0], p.at[1]), { icon: L.divIcon({ className: "", html: `<div class="crackpin">${CRACK_ICON}</div>`, iconSize: [30, 30] }),
+  const m = L.marker(toLatLng(p.at[0], p.at[1]), { icon: L.divIcon({ className: "", html: `<div class="crack-badge">${BADGE_ICON}</div>`, iconSize: [26, 26] }),
     title: p.id, riseOnHover: true }).addTo(pinLayer);
   m.on("click", () => select(i));
   pins[i] = m;
@@ -359,9 +490,9 @@ const panelIndex = (l, s) => l.first + Math.max(0, Math.min(l.count - 1, Math.fl
 const panelAt = (l, s) => panels[panelIndex(l, s)];
 const all = L.latLngBounds(lines.flatMap((l) => l.latlngs));
 const pad = () => window.innerWidth > 900
-  ? { paddingTopLeft: [document.body.classList.contains("has-sel") ? 470 : 370, 40], paddingBottomRight: [document.body.classList.contains("has-sel") ? 390 : 60, 40] }
+  ? { paddingTopLeft: [$("left").offsetWidth || 470, 40], paddingBottomRight: [document.body.classList.contains("has-sel") ? 390 : 230, 40] }
   : { padding: [20, 20] };
-map.fitBounds(all, pad());
+map.fitBounds(all, { paddingTopLeft: [window.innerWidth > 900 ? 470 : 20, 40], paddingBottomRight: [window.innerWidth > 900 ? 230 : 20, 40] });
 
 // ---- unsurveyed: OpenStreetMap's streets near the survey that no line runs along
 const unsLayer = L.layerGroup();
@@ -383,7 +514,7 @@ $("unsBtn").onclick = async (e) => {
     let n = 0;
     for (const way of data.elements || []) {
       let run = [];
-      const flush = () => { if (run.length > 1) { L.polyline(run, { color: "#7b8494", weight: 4, dashArray: "6 7", opacity: 0.9, interactive: false }).addTo(unsLayer); n++; } run = []; };
+      const flush = () => { if (run.length > 1) { L.polyline(run, { color: "#64748b", weight: 4, dashArray: "6 7", opacity: 0.9, interactive: false }).addTo(unsLayer); n++; } run = []; };
       for (const g of way.geometry || []) { const ll = L.latLng(g.lat, g.lon); if (far(ll)) run.push(ll); else flush(); }
       flush();
     }
@@ -394,7 +525,7 @@ $("unsBtn").onclick = async (e) => {
 
 // ---- the top view: the picture along a line, straightened, forward up, full width; drawn band by band, each
 // band one affine transform of the Deep Zoom tiles
-const view = { line: null, s: 0, k: 0, t: 0, crack: true, fill: true, cur: -1 };
+const view = { line: null, s: 0, k: 0, t: 0, crack: true, fill: true, cur: -1, ruler: true, measure: false, m: null };
 const canvas = $("strip"), ctx = canvas.getContext("2d");
 const have = {};
 for (const kind in C.have) { have[kind] = {}; for (const lv in C.have[kind]) have[kind][lv] = new Set(C.have[kind][lv]); }
@@ -424,21 +555,112 @@ function at(l, s) {
   const tx = ta[0] + (tb[0] - ta[0]) * r, tz = ta[1] + (tb[1] - ta[1]) * r, d = Math.hypot(tx, tz) || 1;
   return { p: [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r], T: [tx / d, tz / d] };
 }
-const foot = L.polygon([], { color: "#0d2a63", weight: 3, opacity: 1, fillColor: "#ffffff", fillOpacity: 0.35, interactive: false });
+const foot = L.polygon([], { color: "#0b2152", weight: 3, opacity: 1, fillColor: "#ffffff", fillOpacity: 0.35, interactive: false });
 
-/** The fill where the road was not seen (a car stood there, or no view reached): grey, hatched. */
+/** The fill where the road was not seen (a car stood there, or no view reached): dark, hatched. */
 let hatchPat = null;
 function hatch() {
   if (hatchPat) return hatchPat;
   const c = document.createElement("canvas"); c.width = c.height = 12;
-  const g = c.getContext("2d"); g.fillStyle = "#6b6f77"; g.fillRect(0, 0, 12, 12);
-  g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 2; g.beginPath(); g.moveTo(-3, 15); g.lineTo(15, -3); g.moveTo(-3, 3); g.lineTo(3, -3); g.moveTo(9, 15); g.lineTo(15, 9); g.stroke();
+  const g = c.getContext("2d"); g.fillStyle = "#1a1f29"; g.fillRect(0, 0, 12, 12);
+  g.strokeStyle = "rgba(255,255,255,0.10)"; g.lineWidth = 2; g.beginPath(); g.moveTo(-3, 15); g.lineTo(15, -3); g.moveTo(-3, 3); g.lineTo(3, -3); g.moveTo(9, 15); g.lineTo(15, 9); g.stroke();
   return (hatchPat = ctx.createPattern(c, "repeat"));
 }
 /** A level of the pyramid, by how many halvings below full resolution. */
 function levelOf(drop) {
   const f = 2 ** drop;
   return { level: C.levels - 1 - drop, f, lastX: Math.ceil(Math.ceil(C.width / f) / C.tile) - 1, lastY: Math.ceil(Math.ceil(C.height / f) / C.tile) - 1 };
+}
+// ---- the ruler: ticks in metres up the left edge (along the road, from the line's start) and along the top (across
+// the road, from the line's middle), a scale bar, and a measured span. The picture is straightened, so both axes
+// are true metres; along the road off the middle of a bend they stretch by t times the curvature (a few per cent
+// at most on these streets).
+/** The smallest step of 1, 2 or 5 times a power of ten (metres) that is at least px apart at k px a metre. */
+function niceStep(k, px) {
+  const raw = px / k, e = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 5, 10]) if (m * e >= raw) return m * e;
+  return 10 * e;
+}
+let monoFont = "";
+const MONO = () => (monoFont ||= getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "monospace");
+const cmWord = () => (lang === "th" ? "ซม." : "cm");
+/** A length in metres as words: millimetres to a tenth of a centimetre below a metre, else metres to the millimetre. */
+function fmtLen(m) {
+  const a = Math.abs(m);
+  if (a < 1) return `${(a * 100).toFixed(a < 0.1 ? 1 : 0)} ${cmWord()}`;
+  return `${a.toFixed(a < 10 ? 2 : 1)} ${w("unitM")}`;
+}
+/** A tick's label: as few decimals as the step needs. */
+const tickLabel = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return (Math.abs(v) < step / 2 ? 0 : v).toFixed(d); };
+function drawRuler(l, Wc, Hc, k, cx, cy) {
+  const RW = 26, RH = 20, ink = "rgba(255,255,255,0.92)";
+  ctx.font = `500 10px ${MONO()}`;
+  ctx.fillStyle = "rgba(0,0,0,0.62)"; ctx.fillRect(0, 0, RW, Hc); ctx.fillRect(RW, 0, Wc - RW, RH);
+  ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 1;
+  const minor = niceStep(k, 7), major = niceStep(k, 64), midT = major / 2;
+  const isOn = (v, step) => Math.abs(v / step - Math.round(v / step)) < 1e-6;
+  // up the left: along the road, metres from the line's start
+  ctx.beginPath();
+  const sLo = Math.max(0, view.s - (Hc - cy) / k), sHi = Math.min(l.length_m, view.s + cy / k);
+  for (let i = Math.ceil(sLo / minor); i * minor <= sHi; i++) {
+    const s = i * minor, y = Math.round(cy - (s - view.s) * k) + 0.5;
+    if (y < RH) continue;
+    const len = isOn(s, major) ? 12 : isOn(s, midT) ? 8 : 4;
+    ctx.moveTo(RW - len, y); ctx.lineTo(RW, y);
+  }
+  // along the top: across the road, metres from the line's middle (right is +)
+  const tLo = view.t - cx / k, tHi = view.t + (Wc - cx) / k;
+  for (let i = Math.ceil(tLo / minor); i * minor <= tHi; i++) {
+    const t = i * minor, x = Math.round(cx + (t - view.t) * k) + 0.5;
+    if (x < RW) continue;
+    const len = isOn(t, major) ? 10 : isOn(t, midT) ? 7 : 4;
+    ctx.moveTo(x, RH - len); ctx.lineTo(x, RH);
+  }
+  ctx.stroke();
+  ctx.textBaseline = "middle";
+  for (let i = Math.ceil(sLo / major); i * major <= sHi; i++) {
+    const s = i * major, y = cy - (s - view.s) * k;
+    if (y < RH + 14) continue;
+    ctx.save(); ctx.translate(9, y); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText(tickLabel(s, major), 0, 0); ctx.restore();
+  }
+  ctx.textAlign = "left";
+  for (let i = Math.ceil(tLo / major); i * major <= tHi; i++) {
+    const t = i * major, x = cx + (t - view.t) * k;
+    if (x < RW + 4) continue;
+    ctx.fillText(tickLabel(t, major), x + 3, 7);
+  }
+  // the corner: the unit
+  ctx.textAlign = "center"; ctx.fillText(w("unitM"), RW / 2, RH / 2);
+  // the scale bar, bottom left: two halves, black and white
+  const bar = niceStep(k, 90), bw = bar * k, x0 = RW + 12, y0 = Hc - 22;
+  ctx.fillStyle = "rgba(0,0,0,0.62)"; ctx.fillRect(x0 - 6, y0 - 18, bw + 12, 30);
+  ctx.fillStyle = "#fff"; ctx.fillRect(x0, y0, bw / 2, 6); ctx.fillStyle = "#111"; ctx.fillRect(x0 + bw / 2, y0, bw / 2, 6);
+  ctx.strokeStyle = "#fff"; ctx.strokeRect(x0 + 0.5, y0 + 0.5, bw - 1, 5);
+  ctx.fillStyle = ink; ctx.textAlign = "left"; ctx.fillText("0", x0, y0 - 8);
+  ctx.textAlign = "right"; ctx.fillText(fmtLen(bar), x0 + bw, y0 - 8);
+}
+/** A measured span (s, t at both ends) drawn over the picture, with its length and its parts along and across. */
+function drawMeasure(m, k, cx, cy) {
+  const X = (t) => cx + (t - view.t) * k, Y = (s) => cy - (s - view.s) * k;
+  const x0 = X(m.t0), y0 = Y(m.s0), x1 = X(m.t1), y1 = Y(m.s1);
+  const ds = m.s1 - m.s0, dt = m.t1 - m.t0, d = Math.hypot(ds, dt);
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = "#ffd60a"; ctx.lineWidth = 2; ctx.stroke();
+  for (const [x, y] of [[x0, y0], [x1, y1]]) {
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = "#ffd60a"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#000"; ctx.stroke();
+  }
+  if (d * k < 3) return;
+  const main = fmtLen(d), sub = `${w("along")} ${fmtLen(ds)} · ${w("across")} ${fmtLen(dt)}`;
+  ctx.font = `600 13px ${MONO()}`;
+  const wMain = ctx.measureText(main).width;
+  ctx.font = `500 10px ${MONO()}`;
+  const wSub = ctx.measureText(sub).width, bw = Math.max(wMain, wSub) + 14;
+  const mx = Math.min(canvas.clientWidth - bw - 4, Math.max(30, x1 + (x1 >= x0 ? 12 : -bw - 12))), my = Math.min(canvas.clientHeight - 40, Math.max(24, y1 - 44));
+  ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, bw, 36, 5) : ctx.rect(mx, my, bw, 36); ctx.fill();
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffd60a"; ctx.font = `600 13px ${MONO()}`; ctx.fillText(main, mx + 7, my + 12);
+  ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = `500 10px ${MONO()}`; ctx.fillText(sub, mx + 7, my + 27);
 }
 function draw() {
   const l = view.line;
@@ -449,7 +671,7 @@ function draw() {
     canvas.width = Math.round(Wc * dpr); canvas.height = Math.round(Hc * dpr);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "#e6e9ef"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   const k = view.k, cx = Wc / 2, cy = Hc / 2, half = cx / k;
   const sTop = view.s + cy / k, sBot = view.s - (Hc - cy) / k;
   const band = Math.max(0.25, 10 / k);
@@ -459,9 +681,10 @@ function draw() {
   const fine = levelOf(drop), coarse = levelOf(Math.min(C.levels - 1, drop + 2));
   ctx.imageSmoothingQuality = "high";
   for (let s0 = Math.floor(sBot / band) * band; s0 < sTop; s0 += band) {
+    if (s0 + band < 0 || s0 > l.length_m) continue;
     const mid = s0 + band / 2, r = at(l, mid), T = r.T, N = [-T[1], T[0]];
     const p = [r.p[0] + N[0] * view.t, r.p[1] + N[1] * view.t]; // the middle of the picture: across by t
-    const yTop = cy - (s0 + band - view.s) * k, yBot = cy - (s0 - view.s) * k;
+    const yTop = cy - (Math.min(l.length_m, s0 + band) - view.s) * k, yBot = cy - (Math.max(0, s0) - view.s) * k;
     const ox = cx + k * (N[0] * (C.x0 - p[0]) + N[1] * (C.z0 - p[1]));
     const oy = cy - k * (mid - view.s) - k * (T[0] * (C.x0 - p[0]) + T[1] * (C.z0 - p[1]));
     ctx.save();
@@ -501,8 +724,17 @@ function draw() {
     paint(fine, fineList);
     ctx.restore();
   }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (view.ruler) drawRuler(l, Wc, Hc, k, cx, cy);
+  if (view.m) drawMeasure(view.m, k, cx, cy);
 
-  // the panel under the picture's middle: the cards follow it (no frame drawn, the picture is the road alone)
+  // the reading in the middle of the picture, and where the window is along the line (the rail's thumb)
+  $("reading").textContent = `${lang === "th" ? "กม." : "km"} ${chainage(view.s)}`;
+  const Hr = $("rail").clientHeight, len = l.length_m;
+  const th = Math.max(18, (Hc / k) / len * Hr), tTop = (1 - Math.min(len, sTop) / len) * Hr;
+  $("thumb").style.top = `${Math.max(0, Math.min(Hr - th, tTop))}px`; $("thumb").style.height = `${th}px`;
+
+  // the panel under the picture's middle: the cards follow it
   const cur = panelIndex(l, view.s), P = panels[cur];
   if (cur !== view.cur) { view.cur = cur; showPanel(cur); }
   // on the map: the panel's footprint, the full width of the road
@@ -515,60 +747,98 @@ function draw() {
   }
   foot.setLatLngs(ring);
 }
+/** The rail beside the picture: the line's panels marked mid (orange) and high (red), the start at the bottom. */
+function drawRail(l) {
+  const cv = $("railCv"), dpr = window.devicePixelRatio || 1, Hr = cv.clientHeight, Wr = cv.clientWidth;
+  if (!Hr) return;
+  cv.width = Wr * dpr; cv.height = Hr * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, Wr, Hr);
+  for (const [sev, colour] of [[2, GRADE[2]], [3, GRADE[3]]]) {
+    g.fillStyle = colour;
+    for (let k = 0; k < l.count; k++) {
+      const p = panels[l.first + k];
+      if (p.sev !== sev) continue;
+      const y = (1 - p.s1 / l.length_m) * Hr;
+      g.fillRect(2, y, Wr - 4, Math.max(2, (p.s1 - p.s0) / l.length_m * Hr - 1));
+    }
+  }
+  g.fillStyle = "rgb(255 255 255 / 0.7)"; // every 100 m, a white tick across
+  for (let m = 100; m < l.length_m; m += 100) g.fillRect(0, (1 - m / l.length_m) * Hr, Wr, 1);
+}
+$("rail").addEventListener("pointerdown", (e) => {
+  if (!view.line) return;
+  const r = $("rail").getBoundingClientRect(), to = (ev) => glideTo((1 - (ev.clientY - r.top) / r.height) * view.line.length_m);
+  to(e); $("rail").setPointerCapture(e.pointerId);
+  const move = (ev) => to(ev), up = () => { $("rail").removeEventListener("pointermove", move); $("rail").removeEventListener("pointerup", up); };
+  $("rail").addEventListener("pointermove", move); $("rail").addEventListener("pointerup", up);
+});
 function keepInView() {
   const b = foot.getBounds();
   if (!b.isValid()) return;
   const size = map.getSize(), wide = window.innerWidth > 900, a = map.latLngToContainerPoint(b.getNorthWest()), c = map.latLngToContainerPoint(b.getSouthEast());
   const left = wide ? $("left").offsetWidth + 40 : 20, right = wide ? size.x - $("right").offsetWidth - 40 : size.x - 20;
   if (a.x < left || c.x > right || a.y < 40 || c.y > size.y - 40) {
-    // the footprint to the middle of the map left free between the cards
     const at_ = map.latLngToContainerPoint(b.getCenter());
     map.panBy([at_.x - (left + right) / 2, at_.y - size.y / 2], { animate: true });
   }
 }
 
 // ---- the cards
+/** Where a width sits on the gauge, 0..1: a third per grade; in the high third logarithmic, to 5x the high band. */
+function gaugeAt(mm) {
+  const lo = C.medium_mm, hi = C.high_mm;
+  if (mm <= 0) return 0;
+  if (mm < lo) return mm / lo / 3;
+  if (mm < hi) return 1 / 3 + (mm - lo) / (hi - lo) / 3;
+  return 2 / 3 + Math.min(1, Math.log(mm / hi) / Math.log(5)) / 3;
+}
 function showPanel(i) {
   const p = panels[i], l = lines[p.line];
-  document.body.style.setProperty("--sev", SEVC[p.sev]);
   $("count").textContent = `${i + 1} / ${panels.length}`;
-  $("sevbar").style.background = SEVC[p.sev];
-  $("badge").textContent = w("sevName")[p.sev]; $("badge").style.background = SEVC[p.sev];
-  $("maxW").innerHTML = p.cracks ? `${fmt(p.max_mm, 1)}<small>mm</small>` : `–<small>mm</small>`;
+  $("badge").textContent = w("grade")[p.sev]; $("badge").style.background = GRADE[p.sev];
+  $("badge2").textContent = w("grade")[p.sev]; $("badge2").style.background = GRADE[p.sev];
+  $("crackN").textContent = p.cracks;
+  $("maxW").innerHTML = p.cracks ? `${fmt(p.max_mm, 1)}<small>${lang === "th" ? "มม." : "mm"}</small>` : `–<small>${lang === "th" ? "มม." : "mm"}</small>`;
   $("chain").textContent = chainage((p.s0 + p.s1) / 2);
-  const top = C.high_mm * 1.25, frac = Math.min(1, p.max_mm / top);
-  $("barFill").style.width = `${frac * 100}%`; $("barFill").style.background = `linear-gradient(90deg, var(--L), var(--M) ${C.medium_mm / top * 100 / Math.max(frac, 0.01)}%, var(--H))`;
-  $("knob").style.left = `${frac * 100}%`; $("knob").style.borderColor = SEVHEX[p.sev];
-  $("ticks").innerHTML = `<span style="left:0">0</span><span style="left:${C.medium_mm / top * 100}%">${C.medium_mm}</span>`
-    + `<span style="left:${C.high_mm / top * 100}%">${C.high_mm}</span><span style="left:100%">mm</span>`;
+  const mm = p.cracks ? p.max_mm : 0;
+  $("needle").style.left = `${gaugeAt(mm) * 100}%`;
+  $("needle").style.background = mm > C.high_mm ? GRADE[3] : mm > C.medium_mm ? GRADE[2] : mm > 0 ? GRADE[1] : GRADE[0];
+  $("gauge").setAttribute("aria-label", `${fmt(mm, 1)} mm (${C.medium_mm} / ${C.high_mm} mm)`);
+  $("gticks").innerHTML = `<span style="left:0">0</span><span style="left:33.333%;transform:translateX(-50%)">${C.medium_mm}</span>`
+    + `<span style="left:66.667%;transform:translateX(-50%)">${C.high_mm}</span><span style="right:0">${lang === "th" ? "มม." : "mm"}</span>`;
   const ll = toLatLng(p.at[0], p.at[1]), lat = ll.lat.toFixed(6), lon = ll.lng.toFixed(6);
   $("coords").textContent = `${lat}, ${lon}`;
   $("gmaps").href = `https://www.google.com/maps?q=${lat},${lon}`;
-  $("when").textContent = `${dateText(C.dates[0])} · ${w("clip")} ${l.n} ${lang === "th" ? "เริ่ม" : "from"} ${l.clipInfo ? l.clipInfo.start : ""}`;
+  $("when").textContent = `${dateText(C.dates[0])} · ${w("clip")} ${l.n} ${w("from")} ${l.clipInfo ? l.clipInfo.start : ""}`;
   $("nCracks").innerHTML = `${p.cracks}<small>${w("crackUnit")}</small>`;
-  $("hml").innerHTML = `<span style="color:var(--H)">H${p.H}</span> · <span style="color:var(--M)">M${p.M}</span> · <span style="color:var(--L)">L${p.L}</span>`;
-  $("totLen").innerHTML = `${fmt(p.length_m, 2)}<small>m</small>`;
-  $("density").textContent = `M+H ${fmt(p.density, 2)} m/m²`;
-  $("area").innerHTML = `${fmt(p.area_cm2)}<small>${lang === "th" ? "ตร.ซม." : "cm²"}</small>`;
+  $("hml").innerHTML = `<span style="color:${GRADE_TEXT[3]}">H${p.H}</span> · <span style="color:${GRADE_TEXT[2]}">M${p.M}</span> · <span style="color:${GRADE_TEXT[1]}">L${p.L}</span>`;
+  $("totLen").innerHTML = `${fmt(p.length_m, 2)}<small>${w("unitM")}</small>`;
+  $("density").textContent = `mid+high ${fmt(p.density, 2)} ${lang === "th" ? "ม./ตร.ม." : "m/m²"}`;
+  $("area").innerHTML = `${fmt(p.area_cm2)}<small>${w("unitCm2")}</small>`;
   $("areaNote").textContent = p.road_m2 ? `${fmt(100 * p.area_cm2 / 1e4 / p.road_m2, 2)}% ${lang === "th" ? "ของพื้นถนน" : "of the road"}` : "";
-  $("roadW").innerHTML = `${fmt(p.t1 - p.t0, 1)}<small>m</small>`;
-  $("roadNote").textContent = `${lang === "th" ? "พื้นถนน" : "road"} ${fmt(p.road_m2, 1)} ${lang === "th" ? "ตร.ม." : "m²"} · ${fmt(p.s1 - p.s0, 1)} m`;
-  $("pid").textContent = `${p.id} · ${l.clip}`;
+  $("roadW").innerHTML = `${fmt(p.t1 - p.t0, 1)}<small>${w("unitM")}</small>`;
+  $("roadNote").textContent = `${lang === "th" ? "พื้นถนน" : "road"} ${fmt(p.road_m2, 1)} ${w("unitM2")} · ${fmt(p.s1 - p.s0, 1)} ${w("unitM")}`;
+  $("pid").textContent = `${lang === "th" ? "ช่วง" : "Section"} ${p.id} · ${l.clip}`;
   pins.forEach((m, j) => m && m.getElement() && m.getElement().firstChild.classList.toggle("on", j === i));
   keepInView();
 }
 function fit(p) {
-  const Wc = canvas.clientWidth || 400, Hc = canvas.clientHeight || 600;
+  const Wc = canvas.clientWidth || 400;
   view.t = (p.t0 + p.t1) / 2;
   view.k = Math.max(8, Wc / Math.max(2, p.t1 - p.t0)); // the road's width fills the picture's width
 }
 function select(i, s) {
-  const p = panels[i], l = lines[p.line];
+  const p = panels[i], l = lines[p.line], first = !document.body.classList.contains("has-sel");
   document.body.classList.add("has-sel");
+  if (first) { $("left").classList.remove("sheet-in"); void $("left").offsetWidth; $("left").classList.add("sheet-in");
+    $("right").classList.remove("sheet-in"); void $("right").offsetWidth; $("right").classList.add("sheet-in"); }
+  const newLine = view.line !== l;
+  if (view.line !== l) view.m = null;
   view.line = l; view.s = s ?? (p.s0 + p.s1) / 2; view.cur = -1; goal = null;
   fit(p);
   foot.addTo(map);
   draw();
+  if (newLine || first) drawRail(l);
   if (map.getZoom() < 18.5) { // close in on the panel, between the cards
     const b = foot.getBounds(), wide = window.innerWidth > 900;
     map.fitBounds(b, wide ? { paddingTopLeft: [$("left").offsetWidth + 60, 120], paddingBottomRight: [$("right").offsetWidth + 60, 120], maxZoom: 19.5 }
@@ -578,20 +848,30 @@ function select(i, s) {
 }
 function closeSel() {
   document.body.classList.remove("has-sel");
-  $("left").classList.remove("wide"); $("fullBtn").setAttribute("aria-pressed", "false");
+  $("left").classList.remove("wide"); $("fullBtn").setAttribute("aria-pressed", "false"); $("fullBtn").lastChild.textContent = w("fullImage");
   map.removeLayer(foot); view.line = null; view.cur = -1;
   pins.forEach((m) => m && m.getElement() && m.getElement().firstChild.classList.remove("on"));
+  $("over").classList.remove("sheet-in"); void $("over").offsetWidth; $("over").classList.add("sheet-in");
 }
 const step = (d) => { const i = Math.max(0, Math.min(panels.length - 1, (view.cur < 0 ? 0 : view.cur) + d)); select(i); };
 $("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
 $("close").onclick = closeSel; $("back").onclick = () => { closeSel(); map.fitBounds(all, pad()); };
+$("home").onclick = (e) => { e.preventDefault(); showView("map"); closeSel(); map.fitBounds(all, pad()); };
 $("fullBtn").onclick = (e) => {
   const on = $("left").classList.toggle("wide"); e.currentTarget.setAttribute("aria-pressed", String(on));
-  requestAnimationFrame(() => { if (view.cur >= 0) { const s = view.s; fit(panels[view.cur]); view.s = s; } redraw(); });
+  e.currentTarget.lastChild.textContent = w(on ? "closeFull" : "fullImage");
+  requestAnimationFrame(() => { if (view.cur >= 0) { const s = view.s; fit(panels[view.cur]); view.s = s; } drawRail(view.line); redraw(); });
 };
 if (have.fill) $("fillBtn").hidden = false;
 $("fillBtn").onclick = (e) => { view.fill = !view.fill; e.currentTarget.setAttribute("aria-pressed", String(view.fill)); redraw(); };
-$("origBtn").onclick = (e) => { view.crack = !view.crack; e.currentTarget.setAttribute("aria-pressed", String(!view.crack)); redraw(); };
+$("crackBtn").onclick = (e) => { view.crack = !view.crack; e.currentTarget.setAttribute("aria-pressed", String(view.crack)); redraw(); };
+$("rulerBtn").onclick = (e) => { view.ruler = !view.ruler; e.currentTarget.setAttribute("aria-pressed", String(view.ruler)); redraw(); };
+$("measureBtn").onclick = (e) => {
+  view.measure = !view.measure; e.currentTarget.setAttribute("aria-pressed", String(view.measure));
+  canvas.classList.toggle("measuring", view.measure);
+  if (view.measure) toast(w("measureHint")); else view.m = null;
+  redraw();
+};
 $("copy").onclick = async () => {
   const text = $("coords").textContent;
   try { await navigator.clipboard.writeText(text); }
@@ -631,7 +911,17 @@ canvas.addEventListener("wheel", (e) => {
 }, { passive: false });
 canvas.addEventListener("pointerdown", (e) => {
   if (!view.line) return;
-  canvas.setPointerCapture(e.pointerId); canvas.classList.add("held");
+  canvas.setPointerCapture(e.pointerId);
+  if (view.measure) {
+    // measuring: the span from where the press began to where the pointer is, held in metres so it scrolls with the road
+    const at = (ev) => { const r = canvas.getBoundingClientRect(); return { s: view.s + (canvas.clientHeight / 2 - (ev.clientY - r.top)) / view.k, t: view.t + (ev.clientX - r.left - canvas.clientWidth / 2) / view.k }; };
+    const a = at(e); view.m = { s0: a.s, t0: a.t, s1: a.s, t1: a.t }; redraw();
+    const move = (ev) => { const b = at(ev); view.m.s1 = b.s; view.m.t1 = b.t; redraw(); };
+    const up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up); };
+    canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+    return;
+  }
+  canvas.classList.add("held");
   let lx = e.clientX, ly = e.clientY;
   goal = null;
   const move = (ev) => { view.s = clampS(view.s + (ev.clientY - ly) / view.k); view.t -= (ev.clientX - lx) / view.k; lx = ev.clientX; ly = ev.clientY; redraw(); };
@@ -647,47 +937,74 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
   else if (e.key === "+" || e.key === "=") zoomAt(1.5, canvas.clientHeight / 2);
   else if (e.key === "-") zoomAt(1 / 1.5, canvas.clientHeight / 2);
-  else if (e.key === "Escape") closeSel();
+  else if (e.key === "Escape") { if (view.m) { view.m = null; redraw(); } else closeSel(); }
 });
-new ResizeObserver(redraw).observe(canvas);
+new ResizeObserver(() => { if (view.line) drawRail(view.line); redraw(); }).observe(canvas);
 
-// ---- summary, legend, repair list
+// ---- overview, legend, repair list
 let filter = "all";
+/** A road's condition as metres by what the map shows: high, mid, nothing to repair. */
+function condition(ps) {
+  const m = (f) => ps.filter(f).reduce((a, p) => a + (p.s1 - p.s0), 0);
+  return { high: m((p) => p.sev === 3), mid: m((p) => p.sev === 2), ok: m((p) => p.sev < 2) };
+}
+const condBar = (c) => {
+  const tot = c.high + c.mid + c.ok || 1;
+  return [["high", GRADE[3]], ["mid", ROUTE.mid], ["ok", ROUTE.line]].filter(([k]) => c[k] > 0)
+    .map(([k, col]) => `<i style="width:${c[k] / tot * 100}%;background:${col}"></i>`).join("");
+};
 function renderStatic() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = w(el.dataset.t); });
   document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+  if ($("left").classList.contains("wide")) $("fullBtn").lastChild.textContent = w("closeFull");
   const total = lines.reduce((a, l) => a + l.length_m, 0), nH = panels.filter((p) => p.sev === 3).length, nM = panels.filter((p) => p.sev === 2).length;
-  $("survey").innerHTML = `<b>${dateText(C.dates[0])}</b><br>${lines.length} ${lang === "th" ? "คลิป" : "clips"} · ${fmt(total)} m`;
-  $("sumFacts").textContent = `${dateText(C.dates[0])} · ${lines.length} ${lang === "th" ? "คลิป" : "clips"} · ${panels.length} ${w("panels")} × ${PL} m`;
-  $("kpis").innerHTML = `<div><b>${fmt(total)}</b><span>${w("km")} (m)</span></div><div><b style="color:var(--H)">${nH}</b><span>${w("panelsH")}</span></div>`
-    + `<div><b style="color:var(--M)">${nM}</b><span>${w("panelsM")}</span></div>`;
-  $("legend").innerHTML = `<span><i style="background:${SEVHEX[0]}"></i>${w("legendNone")}<em>≤ ${C.medium_mm} mm</em></span>`
-    + `<span><i style="background:${SEVHEX[2]}"></i>${w("legendM")}<em>${C.medium_mm}–${C.high_mm} mm</em></span>`
-    + `<span><i style="background:${SEVHEX[3]}"></i>${w("legendH")}<em>&gt; ${C.high_mm} mm</em></span>`;
+  const c = condition(panels), repairM = c.high + c.mid;
+  $("survey").innerHTML = `<b>${dateText(C.dates[0])}</b><span>${lines.length} ${lang === "th" ? "คลิป" : "clips"} · ${fmt(total)} ${w("unitM")}</span>`;
+  $("sumFacts").textContent = `${dateText(C.dates[0])} · ${lines.length} ${lang === "th" ? "เส้น" : "lines"} · ${panels.length} ${w("panels")} × ${PL} ${w("unitM")}`;
+  $("kpis").innerHTML = `<div><b>${fmt(total)}</b><span>${w("km")} (${w("unitM")})</span></div>`
+    + `<div><b style="color:${GRADE_TEXT[3]}">${nH}</b><span>${w("panels")} high</span></div><div><b style="color:${GRADE_TEXT[2]}">${nM}</b><span>${w("panels")} mid</span></div>`;
+  $("cond").innerHTML = condBar(c);
+  $("condKey").innerHTML = `<span><i style="background:${GRADE[3]}"></i>high ${fmt(c.high)} ${w("unitM")}</span><span><i style="background:${ROUTE.mid}"></i>mid ${fmt(c.mid)} ${w("unitM")}</span>`
+    + `<span><i style="background:${ROUTE.line}"></i>${w("ok")} ${fmt(c.ok)} ${w("unitM")}</span><span style="margin-left:auto;font-weight:600;color:var(--navy)">${w("toRepair")} ${Math.round(100 * repairM / (total || 1))}%</span>`;
+  $("runs").innerHTML = lines.map((l) => {
+    const ps = panels.slice(l.first, l.first + l.count), cc = condition(ps);
+    const h = ps.filter((p) => p.sev === 3).length, m = ps.filter((p) => p.sev === 2).length, n = ps.reduce((a, p) => a + p.cracks, 0);
+    return `<button type="button" class="run" data-l="${l.i}"><div class="rt"><b>${w("line")} ${l.n}</b><span>${fmt(l.length_m)} ${w("unitM")}</span></div>`
+      + `<div class="rs">${dateText(C.dates[0])} · ${l.clipInfo ? l.clipInfo.start : ""} · ${l.clip}</div><div class="cond">${condBar(cc)}</div>`
+      + `<div class="rc">${h ? `${gradeChip(3)}<span class="mono" style="font-size:12px;color:var(--s600)">× ${h}</span>` : ""}`
+      + `${m ? `${gradeChip(2)}<span class="mono" style="font-size:12px;color:var(--s600)">× ${m}</span>` : ""}`
+      + `<span style="margin-left:auto;font-size:12px;color:var(--s500)">${n} ${w("crackUnit")}</span></div></button>`;
+  }).join("");
+  $("runs").querySelectorAll(".run").forEach((b) => b.onclick = () => {
+    const l = lines[Number(b.dataset.l)], ps = panels.slice(l.first, l.first + l.count);
+    const worst = ps.reduce((a, p, k) => (p.sev > ps[a].sev || (p.sev === ps[a].sev && p.max_mm > ps[a].max_mm) ? k : a), 0);
+    select(l.first + worst);
+  });
+  $("legend").innerHTML = `<span><i class="ln" style="background:${ROUTE.line}"></i>${w("legendRoute")}</span>`
+    + `<span><i class="ln" style="background:${ROUTE.mid}"></i>${w("legendMid")}<em>&gt; ${C.medium_mm} ${lang === "th" ? "มม." : "mm"}</em></span>`
+    + `<span><span class="crack-badge is-small">${BADGE_ICON}</span>${w("legendHigh")}<em>&gt; ${C.high_mm} ${lang === "th" ? "มม." : "mm"}</em></span>`;
   $("listNote").textContent = lang === "th"
-    ? `ช่วงละ ${PL} ม. เต็มความกว้างถนน เรียงจากระดับและความกว้างรอยแตก · ระดับตามความกว้าง: L ≤ ${C.medium_mm} มม., M ≤ ${C.high_mm} มม., H มากกว่านั้น`
-    : `${PL} m panels, the road's full width, worst first · severity by width: L ≤ ${C.medium_mm} mm, M ≤ ${C.high_mm} mm, H above`;
-  const counts = { all: panels.filter((p) => p.cracks).length, H: nH, M: nM, L: panels.filter((p) => p.sev === 1).length };
-  $("chips").innerHTML = ["all", "H", "M", "L"].map((f) => `<button type="button" data-f="${f}" aria-pressed="${f === filter}">${f === "all" ? w("all") : f} (${counts[f]})</button>`).join("");
+    ? `ช่วงละ ${PL} ม. เต็มความกว้างถนน เรียงจากระดับและความกว้างรอยแตก · ระดับตามความกว้าง: low ≤ ${C.medium_mm} มม., mid ≤ ${C.high_mm} มม., high มากกว่านั้น`
+    : `${PL} m sections, the road's full width, worst first · grade by width: low ≤ ${C.medium_mm} mm, mid ≤ ${C.high_mm} mm, high above`;
+  const counts = { all: panels.filter((p) => p.cracks).length, 3: nH, 2: nM, 1: panels.filter((p) => p.sev === 1).length };
+  $("chips").innerHTML = ["all", "3", "2", "1"].map((f) => `<button type="button" class="b" data-f="${f}" aria-pressed="${f === filter}">${f === "all" ? w("all") : w("grade")[f]} <span class="mono" style="opacity:.7">${counts[f]}</span></button>`).join("");
   $("chips").querySelectorAll("button").forEach((b) => b.onclick = () => { filter = b.dataset.f; renderStatic(); });
-  $("thead").innerHTML = `<tr><th>#</th><th>${w("colId")}</th><th>${w("colClip")}</th><th>${w("colChain")}</th><th>${w("colSev")}</th><th>${w("colCracks")}</th>`
-    + `<th class="num">${w("colLen")}</th><th class="num">${w("colMax")}</th><th class="num">${w("colDen")}</th><th class="num">${w("colArea")}</th><th></th></tr>`;
-  const want = { all: (p) => p.cracks > 0, H: (p) => p.sev === 3, M: (p) => p.sev === 2, L: (p) => p.sev === 1 }[filter];
+  $("thead").innerHTML = `<tr><th>#</th><th>${w("colSev")}</th><th>${w("colId")}</th><th>${w("colLine")}</th><th>${w("colChain")}</th><th>${w("colCracks")}</th>`
+    + `<th class="num">${w("colLen")}</th><th class="num">${w("colMax")}</th><th class="num">${w("colDen")}</th><th class="num">${w("colArea")}</th></tr>`;
+  const want = filter === "all" ? (p) => p.cracks > 0 : (p) => p.sev === Number(filter);
   const rows = panels.map((p, i) => ({ p, i })).filter(({ p }) => want(p)).sort((a, b) => b.p.sev - a.p.sev || b.p.max_mm - a.p.max_mm);
-  $("tbody").innerHTML = rows.map(({ p, i }, r) => `<tr><td>${r + 1}</td><td class="mono">${p.id}</td><td>${lines[p.line].n}</td><td class="mono">${chainage(p.s0)}–${chainage(p.s1)}</td>`
-    + `<td><span class="tag" style="background:${SEVHEX[p.sev]}">${w("sevName")[p.sev]}</span></td>`
-    + `<td class="mono"><span style="color:var(--H)">${p.H}</span> · <span style="color:var(--M)">${p.M}</span> · <span style="color:var(--L)">${p.L}</span></td>`
-    + `<td class="num">${fmt(p.length_m, 2)}</td><td class="num">${fmt(p.max_mm, 1)}</td><td class="num">${fmt(p.density, 2)}</td><td class="num">${fmt(p.area_cm2)}</td>`
-    + `<td><button type="button" class="mini" data-i="${i}">${w("view")} →</button></td></tr>`).join("");
-  $("tbody").querySelectorAll("button[data-i]").forEach((b) => b.onclick = () => { showView("map"); select(Number(b.dataset.i)); });
-  if (view.cur >= 0) showPanel(view.cur);
+  $("tbody").innerHTML = rows.map(({ p, i }, r) => `<tr data-i="${i}"><td class="mono">${r + 1}</td><td>${gradeChip(p.sev)}</td><td class="mono">${p.id}</td><td>${lines[p.line].n}</td><td class="mono">${chainage(p.s0)}–${chainage(p.s1)}</td>`
+    + `<td class="mono"><span style="color:${GRADE_TEXT[3]}">${p.H}</span> · <span style="color:${GRADE_TEXT[2]}">${p.M}</span> · <span style="color:${GRADE_TEXT[1]}">${p.L}</span></td>`
+    + `<td class="num">${fmt(p.length_m, 2)}</td><td class="num">${fmt(p.max_mm, 1)}</td><td class="num">${fmt(p.density, 2)}</td><td class="num">${fmt(p.area_cm2)}</td></tr>`).join("");
+  $("tbody").querySelectorAll("tr[data-i]").forEach((tr) => tr.onclick = () => { showView("map"); select(Number(tr.dataset.i)); });
+  if (view.cur >= 0) { showPanel(view.cur); redraw(); }
 }
 function showView(v) {
   document.body.classList.toggle("list-open", v === "list");
-  $("navMap").toggleAttribute("aria-current", v === "map"); $("navList").toggleAttribute("aria-current", v === "list");
-  if (v === "map") { $("navMap").setAttribute("aria-current", "page"); map.invalidateSize(); redraw(); }
-  else $("navList").setAttribute("aria-current", "page");
+  $("navMap").removeAttribute("aria-current"); $("navList").removeAttribute("aria-current");
+  (v === "map" ? $("navMap") : $("navList")).setAttribute("aria-current", "page");
+  if (v === "map") { map.invalidateSize(); redraw(); }
 }
 $("navMap").onclick = () => showView("map"); $("navList").onclick = () => showView("list");
 document.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("rv-lang", lang); renderStatic(); });

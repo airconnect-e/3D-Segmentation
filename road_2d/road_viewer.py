@@ -235,7 +235,7 @@ for i, l in enumerate(lines):
         rec = {"id": f"c{l['n']}_p{k + 1:03d}", "line": i, "k": k, "s0": round(s0, 2), "s1": round(s1, 2),
                "t0": round(float(t0), 2), "t1": round(float(t1), 2), "road_m2": round(float(road_m2[g]), 2),
                "cracks": 0, "H": 0, "M": 0, "L": 0, "length_m": 0.0, "mh_length_m": 0.0, "area_cm2": 0,
-               "max_mm": 0.0, "sev": 0}
+               "max_mm": 0.0, "sev": 0, "list": []}
         mid = xz[min(len(xz) - 1, int(round((s0 + s1) / 2 / l["step"])))]
         at = [float(mid[0]), float(mid[1])]
         if len(sel):
@@ -261,6 +261,13 @@ for i, l in enumerate(lines):
                 rec["mh_length_m"] += length if gr >= 2 else 0.0
                 rec["area_cm2"] += float((WMM[sel][m] * LEN[sel][m]).sum()) * 10  # mm x m -> cm2
                 rec["max_mm"] = max(rec["max_mm"], wc)
+                # the crack itself, for export_package.py: grade, length m, widths mm (p90 graded on, median, max),
+                # its box along/across the line (s0, s1, t0, t1, m) and where it is widest (s, t)
+                ss, tt, ww = cs_[sel][m], cacross[sel][m], WMM[sel][m]
+                j = int(np.argmax(ww))
+                rec["list"].append(["LMH"[gr - 1], round(length, 3), round(wc, 1), round(float(np.median(ww)), 1),
+                                    round(float(ww[j]), 1), [round(float(v), 3) for v in (ss.min(), ss.max(), tt.min(), tt.max())],
+                                    [round(float(ss[j]), 3), round(float(tt[j]), 3)]])
                 key = (gr, length)
                 if best_at is None or key > best:
                     best, best_at = key, [float(cx_[sel][m].mean()), float(cz_[sel][m].mean())]
@@ -278,7 +285,8 @@ print(f"panels: {len(panels)} of {PL} m; cracks H {tot['H']}, M {tot['M']}, L {t
       f"panels graded H {sum(p['sev'] == 3 for p in panels)}, M {sum(p['sev'] == 2 for p in panels)}", flush=True)
 
 # ---- the crack layer coloured by grade, halved by the highest grade
-COL = np.array([[0, 0, 0, 0], [68, 158, 47, 255], [0, 140, 240, 255], [49, 49, 224, 255]], np.uint8)  # BGRA
+# road_webapp's crack layer colours (PIPE-LINE-ROAD export_package.py LAYER_COLOUR): low green, mid yellow, high red
+COL = np.array([[0, 0, 0, 0], [75, 180, 60, 255], [21, 204, 250, 255], [77, 72, 229, 255]], np.uint8)  # BGRA
 cur, lw, lh = sev_top, W, H
 for level in range(top, -1, -1):
     d = args.out / "crack_sev" / str(level)
@@ -320,6 +328,14 @@ config.update({
     "lines": [{**{k: l[k] for k in ("n", "clip", "length_m", "step", "xz", "sections")}, "edge": e} for l, e in zip(lines, edges)],
     "panels": panels, "panel_m": PL, "medium_mm": MED, "high_mm": HIGH, "dates": dates,
 })
+# LaMa's fill (inpaint_road.py) stays on the page when it is rebuilt, as long as its tiles are still there
+if (args.out / "index.html").exists() and (args.out / "fill").is_dir():
+    old = load_config(args.out)
+    if "fill" in old.get("roots", {}):
+        config["roots"]["fill"] = old["roots"]["fill"]
+        config["have"]["fill"] = old["have"]["fill"]
+        config["fill_m2"] = old.get("fill_m2")
+        print("LaMa fill layer kept from the page before", flush=True)
 html = (Path(__file__).with_name("road_viewer.html").read_text(encoding="utf-8")
         .replace("__CONFIG__", json.dumps(config, ensure_ascii=False, separators=(",", ":"))))
 (args.out / "index.html").write_text(html, encoding="utf-8")
