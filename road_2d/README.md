@@ -145,6 +145,12 @@ hatch, or LaMa's fill once step 6 has run. The fill is made up: it continues
 the surface around it, so the cracks are still counted from the crack layer,
 which has none there.
 
+Junctions: the page finds where the road lines meet (their centre lines within 6 m). Where a line ends
+at a junction with one way on, or one about straight on (a corner, a road running on), the strip scrolls
+on into the next line without a break, turning the picture the other way up when that line runs the
+other way. Where roads cross or branch, the picture opens out to show the crossing road, and a button
+on each side the other road leaves ("↰ Line 4") turns onto it.
+
 The road viewer grades each crack by its width (ASTM D6433's linear cracking:
 L up to 10 mm, M up to 75 mm, H above; `--medium-mm` and `--high-mm` change
 them). The width is measured on the crack mask at 3 mm a pixel: twice the

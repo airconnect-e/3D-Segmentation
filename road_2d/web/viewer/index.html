@@ -154,6 +154,12 @@
   #strip { position: absolute; top: 0; left: 0; bottom: 0; right: 12px; width: calc(100% - 12px); height: 100%; touch-action: none; cursor: grab; display: block; outline: none; }
   #strip.held { cursor: grabbing; }
   #strip.measuring { cursor: crosshair; }
+  .turns { position: absolute; top: 0; left: 0; right: 12px; bottom: 0; pointer-events: none; }
+  .turn { position: absolute; transform: translateY(-50%); pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; height: 28px;
+    padding: 0 10px; border: 1px solid #fff; border-radius: 999px; background: rgb(11 33 82 / 0.88); color: #fff; font: 600 12px var(--sans, inherit);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.45); cursor: pointer; white-space: nowrap; }
+  .turn:hover { background: var(--navy-2); }
+  .turn b { font-size: 15px; line-height: 1; }
   .rail { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; background: rgb(0 0 0 / 0.7); cursor: pointer; }
   .rail canvas { display: block; width: 100%; height: 100%; }
   .rail .thumb { position: absolute; left: 0; right: 0; border: 1px solid #fff; border-radius: 2px; background: rgb(255 255 255 / 0.25); pointer-events: none; }
@@ -289,6 +295,7 @@
   </div>
   <div class="stage">
     <canvas id="strip" tabindex="0"></canvas>
+    <div class="turns" id="turns"></div>
     <div class="reading" aria-hidden="true"><span class="tri"></span><span class="rl"></span><span class="rv" id="reading"></span></div>
     <div class="rail" id="rail"><canvas id="railCv"></canvas><span class="thumb" id="thumb"></span></div>
     <span class="gb"><span class="grade lg" id="badge"></span></span>
@@ -359,7 +366,7 @@ const $ = (id) => document.getElementById(id);
 const WORDS = {
   th: { map: "แผนที่", repair: "จุดที่ต้องซ่อม", satellite: "ดาวเทียม", unsurveyed: "ถนนที่ยังไม่สำรวจ", surveyTitle: "การสำรวจถนน",
     thisRun: "รอบนี้", fullImage: "เปิดภาพเต็ม", closeFull: "ย่อภาพ", show: "แสดง", filled: "เติมถนน",
-    ruler: "ไม้บรรทัด", measure: "วัดระยะ", measureHint: "ลากบนภาพเพื่อวัด · Esc ล้าง", along: "ตามถนน", across: "ขวางถนน",
+    turnTo: "ไปต่อที่", ruler: "ไม้บรรทัด", measure: "วัดระยะ", measureHint: "ลากบนภาพเพื่อวัด · Esc ล้าง", along: "ตามถนน", across: "ขวางถนน",
     maxWidth: "กว้างสุด", chainage: "ระยะจากจุดเริ่ม", chainNote: "กม.+ม. จากจุดเริ่ม", coords: "พิกัด", copy: "คัดลอก", copied: "คัดลอกพิกัดแล้ว",
     cracks: "รอยแตก", crackUnit: "รอย", totalLength: "ความยาวรวม", crackArea: "พื้นที่รอยแตก", roadWidth: "ความกว้างถนน",
     patching: "รอยปะ", joints: "รอยต่อ", notDetected: "ไม่ได้ตรวจในข้อมูลชุดนี้",
@@ -372,7 +379,7 @@ const WORDS = {
     unsLoading: "กำลังโหลดถนนจาก OpenStreetMap…", unsFail: "โหลดถนนจาก OpenStreetMap ไม่ได้", unsNone: "ไม่พบถนนที่ยังไม่สำรวจในบริเวณนี้" },
   en: { map: "Map", repair: "Repair list", satellite: "Satellite", unsurveyed: "Unsurveyed", surveyTitle: "Road survey",
     thisRun: "This run", fullImage: "Open full image", closeFull: "Smaller", show: "Show", filled: "Inpainted",
-    ruler: "Ruler", measure: "Measure", measureHint: "Drag on the picture to measure · Esc clears", along: "along", across: "across",
+    turnTo: "Go on along", ruler: "Ruler", measure: "Measure", measureHint: "Drag on the picture to measure · Esc clears", along: "along", across: "across",
     maxWidth: "Max width", chainage: "Chainage", chainNote: "km+m from the start", coords: "Coordinates", copy: "Copy", copied: "Coordinates copied",
     cracks: "Cracks", crackUnit: "cracks", totalLength: "Total length", crackArea: "Crack area", roadWidth: "Road width",
     patching: "Patching", joints: "Joints", notDetected: "not detected in this data",
@@ -488,6 +495,66 @@ function nearest(l, q) {
 }
 const panelIndex = (l, s) => l.first + Math.max(0, Math.min(l.count - 1, Math.floor(s / PL)));
 const panelAt = (l, s) => panels[panelIndex(l, s)];
+
+// ---- junctions: where the lines meet (their centre lines within 6 m), found from the lines themselves. Each node
+// lists its lines and where along each; a branch is a way out of a node along one line, +1 up the line or -1 down.
+const nodes = [];
+{
+  const near = 6, gap = 5 / 0.25;
+  for (let a = 0; a < lines.length; a++) for (let b = a + 1; b < lines.length; b++) {
+    const A = lines[a].xz, B = lines[b].xz, hits = [];
+    for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) {
+      const d = Math.hypot(A[i][0] - B[j][0], A[i][1] - B[j][1]);
+      if (d < near) hits.push([i, j, d]);
+    }
+    hits.sort((u, v) => u[0] - v[0]);
+    const groups = [];
+    for (const h of hits) { const g = groups[groups.length - 1]; if (g && h[0] - g[g.length - 1][0] <= gap) g.push(h); else groups.push([h]); }
+    for (const g of groups) {
+      const [i, j] = g.reduce((u, v) => (v[2] < u[2] ? v : u));
+      const atp = [(A[i][0] + B[j][0]) / 2, (A[i][1] + B[j][1]) / 2];
+      let nd = nodes.find((n) => Math.hypot(n.at[0] - atp[0], n.at[1] - atp[1]) < 8);
+      if (!nd) nodes.push(nd = { at: atp, m: [] });
+      for (const [li, s] of [[a, i * lines[a].step], [b, j * lines[b].step]]) if (!nd.m.some((q) => q.line === li)) nd.m.push({ line: li, s });
+    }
+  }
+  for (const l of lines) l.nodes = [];
+  for (const nd of nodes) {
+    nd.out = [];
+    for (const q of nd.m) {
+      const l = lines[q.line];
+      for (const dd of [1, -1]) {
+        if (dd > 0 ? q.s > l.length_m - 3 : q.s < 3) continue; // the line ends here that way
+        const T = at(l, Math.max(0, Math.min(l.length_m, q.s + dd * 4))).T;
+        nd.out.push({ line: q.line, s: q.s, dd, H: [T[0] * dd, T[1] * dd] });
+      }
+      l.nodes.push({ s: q.s, nd });
+    }
+  }
+  // per line, at each node: which sides other roads leave on (by the line's own across, t), and how wide they are,
+  // so the picture there opens out to show the crossing road
+  for (const l of lines) for (const q of l.nodes) {
+    const T = at(l, q.s).T, N = [-T[1], T[0]];
+    q.neg = false; q.pos = false; q.w = 0;
+    for (const b of q.nd.out) {
+      if (b.line === l.i || Math.abs(b.H[0] * T[0] + b.H[1] * T[1]) > 0.7) continue;
+      if (b.H[0] * N[0] + b.H[1] * N[1] > 0) q.pos = true; else q.neg = true;
+      const e = lines[b.line].edge; q.w = Math.max(q.w, Math.max(-e[0], e[1]) + 0.5);
+    }
+  }
+  // per line end: the way on, when there is one way only or one about straight on
+  for (const l of lines) {
+    l.cont = [null, null];
+    for (const { s, nd } of l.nodes) {
+      const end = s < 3 ? 0 : s > l.length_m - 3 ? 1 : -1;
+      if (end < 0) continue;
+      const T = at(l, s).T, V = end ? T : [-T[0], -T[1]];
+      const ways = nd.out.filter((b) => b.line !== l.i);
+      const best = ways.reduce((u, b) => (!u || b.H[0] * V[0] + b.H[1] * V[1] > u.H[0] * V[0] + u.H[1] * V[1] ? b : u), null);
+      if (best && (ways.length === 1 || best.H[0] * V[0] + best.H[1] * V[1] > 0.7)) l.cont[end] = { s, b: best, nd };
+    }
+  }
+}
 const all = L.latLngBounds(lines.flatMap((l) => l.latlngs));
 const pad = () => window.innerWidth > 900
   ? { paddingTopLeft: [$("left").offsetWidth || 470, 40], paddingBottomRight: [document.body.classList.contains("has-sel") ? 390 : 230, 40] }
@@ -525,7 +592,7 @@ $("unsBtn").onclick = async (e) => {
 
 // ---- the top view: the picture along a line, straightened, forward up, full width; drawn band by band, each
 // band one affine transform of the Deep Zoom tiles
-const view = { line: null, s: 0, k: 0, t: 0, crack: true, fill: true, cur: -1, ruler: true, measure: false, m: null };
+const view = { line: null, s: 0, k: 0, t: 0, crack: true, fill: true, cur: -1, ruler: true, measure: false, m: null, dir: 1 }; // dir: -1 when the line is drawn the other way up
 const canvas = $("strip"), ctx = canvas.getContext("2d");
 const have = {};
 for (const kind in C.have) { have[kind] = {}; for (const lv in C.have[kind]) have[kind][lv] = new Set(C.have[kind][lv]); }
@@ -601,17 +668,17 @@ function drawRuler(l, Wc, Hc, k, cx, cy) {
   const isOn = (v, step) => Math.abs(v / step - Math.round(v / step)) < 1e-6;
   // up the left: along the road, metres from the line's start
   ctx.beginPath();
-  const sLo = Math.max(0, view.s - (Hc - cy) / k), sHi = Math.min(l.length_m, view.s + cy / k);
+  const sLo = Math.max(0, view.s - (Hc - cy) / k), sHi = Math.min(l.length_m, view.s + cy / k), d = view.dir;
   for (let i = Math.ceil(sLo / minor); i * minor <= sHi; i++) {
-    const s = i * minor, y = Math.round(cy - (s - view.s) * k) + 0.5;
+    const s = i * minor, y = Math.round(cy - d * (s - view.s) * k) + 0.5;
     if (y < RH) continue;
     const len = isOn(s, major) ? 12 : isOn(s, midT) ? 8 : 4;
     ctx.moveTo(RW - len, y); ctx.lineTo(RW, y);
   }
   // along the top: across the road, metres from the line's middle (right is +)
-  const tLo = view.t - cx / k, tHi = view.t + (Wc - cx) / k;
+  const u = d * view.t, tLo = u - cx / k, tHi = u + (Wc - cx) / k; // across on the screen, right +
   for (let i = Math.ceil(tLo / minor); i * minor <= tHi; i++) {
-    const t = i * minor, x = Math.round(cx + (t - view.t) * k) + 0.5;
+    const t = i * minor, x = Math.round(cx + (t - u) * k) + 0.5;
     if (x < RW) continue;
     const len = isOn(t, major) ? 10 : isOn(t, midT) ? 7 : 4;
     ctx.moveTo(x, RH - len); ctx.lineTo(x, RH);
@@ -619,13 +686,13 @@ function drawRuler(l, Wc, Hc, k, cx, cy) {
   ctx.stroke();
   ctx.textBaseline = "middle";
   for (let i = Math.ceil(sLo / major); i * major <= sHi; i++) {
-    const s = i * major, y = cy - (s - view.s) * k;
+    const s = i * major, y = cy - d * (s - view.s) * k;
     if (y < RH + 14) continue;
     ctx.save(); ctx.translate(9, y); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText(tickLabel(s, major), 0, 0); ctx.restore();
   }
   ctx.textAlign = "left";
   for (let i = Math.ceil(tLo / major); i * major <= tHi; i++) {
-    const t = i * major, x = cx + (t - view.t) * k;
+    const t = i * major, x = cx + (t - u) * k;
     if (x < RW + 4) continue;
     ctx.fillText(tickLabel(t, major), x + 3, 7);
   }
@@ -641,7 +708,7 @@ function drawRuler(l, Wc, Hc, k, cx, cy) {
 }
 /** A measured span (s, t at both ends) drawn over the picture, with its length and its parts along and across. */
 function drawMeasure(m, k, cx, cy) {
-  const X = (t) => cx + (t - view.t) * k, Y = (s) => cy - (s - view.s) * k;
+  const X = (t) => cx + view.dir * (t - view.t) * k, Y = (s) => cy - view.dir * (s - view.s) * k;
   const x0 = X(m.t0), y0 = Y(m.s0), x1 = X(m.t1), y1 = Y(m.s1);
   const ds = m.s1 - m.s0, dt = m.t1 - m.t0, d = Math.hypot(ds, dt);
   ctx.lineCap = "round";
@@ -662,6 +729,79 @@ function drawMeasure(m, k, cx, cy) {
   ctx.fillStyle = "#ffd60a"; ctx.font = `600 13px ${MONO()}`; ctx.fillText(main, mx + 7, my + 12);
   ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = `500 10px ${MONO()}`; ctx.fillText(sub, mx + 7, my + 27);
 }
+/** The way on past an end (0 the start, 1 the end) of the line on show: the next line, where on it, which way it
+ *  leaves the junction (dd), and which way up it is drawn so the picture runs on (d). */
+function wayOn(end) {
+  const c = view.line.cont[end];
+  if (!c) return null;
+  const up = (end ? 1 : -1) === view.dir; // going through this end is going up the screen
+  return { l: lines[c.b.line], s: c.b.s, dd: c.b.dd, d: up ? c.b.dd : -c.b.dd, at: c.s };
+}
+/** What is drawn at s of the line on show: that line, or past a junction at its end the next one. */
+function segAt(s) {
+  const l = view.line, w1 = wayOn(1), w0 = wayOn(0);
+  const on = (w, s2) => (s2 >= 0 && s2 <= w.l.length_m ? { l: w.l, s: s2, d: w.d } : null);
+  if (w1 && s > w1.at) return on(w1, w1.s + w1.dd * (s - w1.at));
+  if (w0 && s < w0.at) return on(w0, w0.s + w0.dd * (w0.at - s));
+  return s < 0 || s > l.length_m ? null : { l, s, d: view.dir };
+}
+/** Past a junction at an end: go on along the next line, the picture unbroken (same place across, same way). */
+function crossOver() {
+  for (let n = 0; n < 4; n++) {
+    const l = view.line, end = l.cont[1] && view.s > l.cont[1].s ? 1 : l.cont[0] && view.s < l.cont[0].s ? 0 : -1;
+    if (end < 0) break;
+    const w = wayOn(end), over = end ? view.s - w.at : w.at - view.s, u = view.dir * view.t, sNew = w.s + w.dd * over;
+    if (goal !== null) goal = sNew + w.dd * (end ? goal - view.s : view.s - goal);
+    view.line = w.l; view.dir = w.d; view.s = sNew; view.t = w.d * u; view.m = null; view.cur = -1;
+    drawRail(w.l);
+  }
+  view.s = clampS(view.s); if (goal !== null) goal = clampS(goal);
+}
+/** At the junctions on the screen: a button for each road leaving it, on the side it leaves (the way the scroll goes
+ *  on by itself has none). */
+let turnKey = "";
+function drawTurns(l, Hc, k, cy) {
+  const list = [];
+  for (const q of l.nodes) {
+    const y = cy - view.dir * (q.s - view.s) * k;
+    if (y < 34 || y > Hc - 34) continue;
+    const T = at(l, q.s).T, Hd = [T[0] * view.dir, T[1] * view.dir], R = [-Hd[1], Hd[0]];
+    for (const b of q.nd.out) {
+      if (b.line === l.i || l.cont.some((c) => c && c.b === b)) continue;
+      const ahead = b.H[0] * Hd[0] + b.H[1] * Hd[1], side = b.H[0] * R[0] + b.H[1] * R[1];
+      const arrow = ahead > 0.7 ? "↑" : ahead < -0.7 ? "↓" : side > 0 ? "↱" : "↰";
+      list.push({ b, y, right: !(Math.abs(ahead) <= 0.7 && side < 0), arrow });
+    }
+  }
+  const key = list.map((t) => `${t.b.line}:${t.b.dd}:${t.arrow}`).join("|") + lang;
+  const box = $("turns");
+  if (key !== turnKey) {
+    turnKey = key;
+    box.innerHTML = "";
+    for (const t of list) {
+      const e = document.createElement("button");
+      e.type = "button"; e.className = "turn";
+      const n = lines[t.b.line].n;
+      e.innerHTML = t.right ? `${w("line")} ${n} <b>${t.arrow}</b>` : `<b>${t.arrow}</b> ${w("line")} ${n}`;
+      e.title = `${w("turnTo")} ${w("line")} ${n}`;
+      e.onclick = () => turnTo(t.b);
+      box.append(e);
+    }
+  }
+  const used = { l: [], r: [] };
+  list.forEach((t, i) => {
+    const e = box.children[i], col = t.right ? used.r : used.l;
+    let y = t.y; while (col.some((v) => Math.abs(v - y) < 32)) y += 32; col.push(y);
+    e.style.top = `${y}px`;
+    e.style.left = t.right ? "" : `${view.ruler ? 34 : 8}px`; e.style.right = t.right ? "12px" : "";
+  });
+}
+/** Turn at a junction: on along the other line, the way it leaves, the junction in the middle of the picture. */
+function turnTo(b) {
+  const l = lines[b.line];
+  goal = null; view.line = l; view.dir = b.dd; view.s = b.s; view.t = (l.edge[0] + l.edge[1]) / 2; view.m = null; view.cur = -1;
+  drawRail(l); redraw(); canvas.focus({ preventScroll: true });
+}
 function draw() {
   const l = view.line;
   if (!l) return;
@@ -673,30 +813,52 @@ function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   const k = view.k, cx = Wc / 2, cy = Hc / 2, half = cx / k;
-  const sTop = view.s + cy / k, sBot = view.s - (Hc - cy) / k;
+  const sTop = view.s + cy / k, sBot = view.s - (Hc - cy) / k; // the range of s on the screen (either way up)
   const band = Math.max(0.25, 10 / k);
   const per = 1 / (k * C.res * dpr);
   const drop = Math.max(0, Math.min(C.levels - 1, Math.floor(Math.log2(Math.max(1, per)))));
   const S = C.tile, kinds = ["photo", ...(view.fill && have.fill ? ["fill"] : []), ...(view.crack ? ["crack"] : [])];
   const fine = levelOf(drop), coarse = levelOf(Math.min(C.levels - 1, drop + 2));
   ctx.imageSmoothingQuality = "high";
+  // the bands, cut at the line's ends (past an end with a way on, the bands are the next line's)
+  const cuts = [0, l.length_m, ...l.cont.filter(Boolean).map((c) => c.s)].filter((c) => c > sBot && c < sTop).sort((u, v) => u - v);
+  const spans = [];
   for (let s0 = Math.floor(sBot / band) * band; s0 < sTop; s0 += band) {
-    if (s0 + band < 0 || s0 > l.length_m) continue;
-    const mid = s0 + band / 2, r = at(l, mid), T = r.T, N = [-T[1], T[0]];
-    const p = [r.p[0] + N[0] * view.t, r.p[1] + N[1] * view.t]; // the middle of the picture: across by t
-    const yTop = cy - (Math.min(l.length_m, s0 + band) - view.s) * k, yBot = cy - (Math.max(0, s0) - view.s) * k;
-    const ox = cx + k * (N[0] * (C.x0 - p[0]) + N[1] * (C.z0 - p[1]));
-    const oy = cy - k * (mid - view.s) - k * (T[0] * (C.x0 - p[0]) + T[1] * (C.z0 - p[1]));
+    let a = s0;
+    for (const c of cuts) if (c > a && c < s0 + band) { spans.push([a, c]); a = c; }
+    spans.push([a, s0 + band]);
+  }
+  const u = view.dir * view.t; // across on the screen, right +
+  for (const [s0, s1] of spans) {
+    const mid = (s0 + s1) / 2, sg = segAt(mid);
+    if (!sg) continue;
+    const l2 = sg.l, d2 = sg.d, r = at(l2, sg.s), T = r.T, N = [-T[1], T[0]], tOwn = d2 * u;
+    const H = [T[0] * d2, T[1] * d2], R = [N[0] * d2, N[1] * d2]; // up and right on the screen
+    const p = [r.p[0] + N[0] * tOwn, r.p[1] + N[1] * tOwn]; // the middle of the picture: across by t
+    const yA = cy - view.dir * (s1 - view.s) * k, yB = cy - view.dir * (s0 - view.s) * k;
+    const yTop = Math.min(yA, yB), yBot = Math.max(yA, yB), yMid = cy - view.dir * (mid - view.s) * k;
+    const ox = cx + k * (R[0] * (C.x0 - p[0]) + R[1] * (C.z0 - p[1]));
+    const oy = yMid - k * (H[0] * (C.x0 - p[0]) + H[1] * (C.z0 - p[1]));
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const xl = Math.round((cx + (l.edge[0] - view.t) * k) * dpr), xr = Math.round((cx + (l.edge[1] - view.t) * k) * dpr);
+    const xe0 = cx + k * d2 * (l2.edge[0] - tOwn), xe1 = cx + k * d2 * (l2.edge[1] - tOwn);
+    let xl = Math.round(Math.min(xe0, xe1) * dpr), xr = Math.round(Math.max(xe0, xe1) * dpr);
     const y0 = Math.floor(yTop * dpr), y1 = Math.ceil(yBot * dpr);
-    ctx.beginPath(); ctx.rect(xl, y0, xr - xl, y1 - y0); ctx.clip();
+    ctx.beginPath(); ctx.rect(xl, y0, xr - xl, y1 - y0);
+    // at a junction the picture opens out on the side the other road leaves
+    for (const q of l2.nodes) {
+      if (!q.w || Math.abs(sg.s - q.s) > q.w) continue;
+      const right = d2 > 0 ? q.pos : q.neg, left = d2 > 0 ? q.neg : q.pos;
+      if (left) { ctx.rect(0, y0, xl, y1 - y0); xl = 0; }
+      if (right) { ctx.rect(xr, y0, canvas.width - xr, y1 - y0); xr = canvas.width; }
+    }
+    ctx.clip();
     ctx.fillStyle = hatch(); ctx.fillRect(xl, y0, xr - xl, y1 - y0);
     // the tiles of a level this band needs, each with its image when it is in
+    const hb = (s1 - s0) / 2;
     const need = (L) => {
       const xs = [], ys = [], out = [];
-      for (const a of [-band / 2 - 0.05, band / 2 + 0.05]) {
+      for (const a of [-hb - 0.05, hb + 0.05]) {
         for (const b of [-half - 0.1, half + 0.1]) {
           xs.push((p[0] + a * T[0] + b * N[0] - C.x0) / C.res / L.f); ys.push((p[1] + a * T[1] + b * N[1] - C.z0) / C.res / L.f);
         }
@@ -714,7 +876,7 @@ function draw() {
     };
     const paint = (L, list) => {
       const g = k * C.res * L.f * dpr;
-      ctx.setTransform(g * N[0], -g * T[0], g * N[1], -g * T[1], ox * dpr, oy * dpr);
+      ctx.setTransform(g * R[0], -g * H[0], g * R[1], -g * H[1], ox * dpr, oy * dpr);
       for (const kind of kinds) for (const q of list) {
         if (q.kind === kind && q.im) ctx.drawImage(q.im, q.tx * S - 0.5, q.ty * S - 0.5, q.im.width + 1, q.im.height + 1);
       }
@@ -727,11 +889,13 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (view.ruler) drawRuler(l, Wc, Hc, k, cx, cy);
   if (view.m) drawMeasure(view.m, k, cx, cy);
+  drawTurns(l, Hc, k, cy);
 
   // the reading in the middle of the picture, and where the window is along the line (the rail's thumb)
   $("reading").textContent = `${lang === "th" ? "กม." : "km"} ${chainage(view.s)}`;
   const Hr = $("rail").clientHeight, len = l.length_m;
-  const th = Math.max(18, (Hc / k) / len * Hr), tTop = (1 - Math.min(len, sTop) / len) * Hr;
+  const sUp = Math.max(0, Math.min(len, view.s + view.dir * cy / k)); // s at the top of the picture
+  const th = Math.max(18, (Hc / k) / len * Hr), tTop = railY(sUp, len, Hr);
   $("thumb").style.top = `${Math.max(0, Math.min(Hr - th, tTop))}px`; $("thumb").style.height = `${th}px`;
 
   // the panel under the picture's middle: the cards follow it
@@ -758,16 +922,18 @@ function drawRail(l) {
     for (let k = 0; k < l.count; k++) {
       const p = panels[l.first + k];
       if (p.sev !== sev) continue;
-      const y = (1 - p.s1 / l.length_m) * Hr;
+      const y = Math.min(railY(p.s0, l.length_m, Hr), railY(p.s1, l.length_m, Hr));
       g.fillRect(2, y, Wr - 4, Math.max(2, (p.s1 - p.s0) / l.length_m * Hr - 1));
     }
   }
   g.fillStyle = "rgb(255 255 255 / 0.7)"; // every 100 m, a white tick across
-  for (let m = 100; m < l.length_m; m += 100) g.fillRect(0, (1 - m / l.length_m) * Hr, Wr, 1);
+  for (let m = 100; m < l.length_m; m += 100) g.fillRect(0, railY(m, l.length_m, Hr), Wr, 1);
 }
+/** Where s sits on the rail: the line's start at the bottom, or at the top when the line is drawn the other way up. */
+const railY = (s, len, Hr) => (view.dir > 0 ? 1 - s / len : s / len) * Hr;
 $("rail").addEventListener("pointerdown", (e) => {
   if (!view.line) return;
-  const r = $("rail").getBoundingClientRect(), to = (ev) => glideTo((1 - (ev.clientY - r.top) / r.height) * view.line.length_m);
+  const r = $("rail").getBoundingClientRect(), to = (ev) => { const f = (ev.clientY - r.top) / r.height; glideTo((view.dir > 0 ? 1 - f : f) * view.line.length_m); };
   to(e); $("rail").setPointerCapture(e.pointerId);
   const move = (ev) => to(ev), up = () => { $("rail").removeEventListener("pointermove", move); $("rail").removeEventListener("pointerup", up); };
   $("rail").addEventListener("pointermove", move); $("rail").addEventListener("pointerup", up);
@@ -833,7 +999,7 @@ function select(i, s) {
   if (first) { $("left").classList.remove("sheet-in"); void $("left").offsetWidth; $("left").classList.add("sheet-in");
     $("right").classList.remove("sheet-in"); void $("right").offsetWidth; $("right").classList.add("sheet-in"); }
   const newLine = view.line !== l;
-  if (view.line !== l) view.m = null;
+  if (view.line !== l) { view.m = null; view.dir = 1; }
   view.line = l; view.s = s ?? (p.s0 + p.s1) / 2; view.cur = -1; goal = null;
   fit(p);
   foot.addTo(map);
@@ -881,7 +1047,8 @@ $("copy").onclick = async () => {
 
 // scrolling along the road: the wheel or a drag; Ctrl + wheel zooms
 const kMin = 8, kMax = 2 / C.res;
-const clampS = (s) => Math.max(0, Math.min(view.line.length_m - 1e-3, s));
+// past an end with a way on, s runs on (crossOver then moves to the next line)
+const clampS = (s) => { const l = view.line; return Math.max(l.cont[0] ? -1e6 : 0, Math.min(l.cont[1] ? 1e6 : l.length_m - 1e-3, s)); };
 let goal = null, gliding = 0;
 /** Move toward s smoothly: each frame a quarter of the way left, until within a millimetre. */
 function glideTo(s) {
@@ -890,16 +1057,16 @@ function glideTo(s) {
   const tick = () => {
     if (!view.line || goal === null) { gliding = 0; return; }
     const d = goal - view.s;
-    if (Math.abs(d) * view.k < 0.3) { view.s = goal; goal = null; gliding = 0; draw(); return; }
-    view.s += d * 0.22; draw();
+    if (Math.abs(d) * view.k < 0.3) { view.s = goal; goal = null; gliding = 0; crossOver(); draw(); return; }
+    view.s += d * 0.22; crossOver(); draw();
     gliding = requestAnimationFrame(tick);
   };
   gliding = requestAnimationFrame(tick);
 }
 function zoomAt(factor, y) {
-  const cy = canvas.clientHeight / 2, sAt = view.s + (cy - y) / view.k;
+  const cy = canvas.clientHeight / 2, sAt = view.s + view.dir * (cy - y) / view.k;
   view.k = Math.max(kMin, Math.min(kMax, view.k * factor));
-  view.s = clampS(sAt - (cy - y) / view.k);
+  view.s = clampS(sAt - view.dir * (cy - y) / view.k); crossOver();
   redraw();
 }
 canvas.addEventListener("wheel", (e) => {
@@ -907,14 +1074,14 @@ canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * canvas.clientHeight : e.deltaY;
   if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-dy * 0.002), e.offsetY);
-  else glideTo((goal ?? view.s) - dy / view.k);
+  else glideTo((goal ?? view.s) - view.dir * dy / view.k);
 }, { passive: false });
 canvas.addEventListener("pointerdown", (e) => {
   if (!view.line) return;
   canvas.setPointerCapture(e.pointerId);
   if (view.measure) {
     // measuring: the span from where the press began to where the pointer is, held in metres so it scrolls with the road
-    const at = (ev) => { const r = canvas.getBoundingClientRect(); return { s: view.s + (canvas.clientHeight / 2 - (ev.clientY - r.top)) / view.k, t: view.t + (ev.clientX - r.left - canvas.clientWidth / 2) / view.k }; };
+    const at = (ev) => { const r = canvas.getBoundingClientRect(); return { s: view.s + view.dir * (canvas.clientHeight / 2 - (ev.clientY - r.top)) / view.k, t: view.t + view.dir * (ev.clientX - r.left - canvas.clientWidth / 2) / view.k }; };
     const a = at(e); view.m = { s0: a.s, t0: a.t, s1: a.s, t1: a.t }; redraw();
     const move = (ev) => { const b = at(ev); view.m.s1 = b.s; view.m.t1 = b.t; redraw(); };
     const up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up); };
@@ -924,7 +1091,7 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.classList.add("held");
   let lx = e.clientX, ly = e.clientY;
   goal = null;
-  const move = (ev) => { view.s = clampS(view.s + (ev.clientY - ly) / view.k); view.t -= (ev.clientX - lx) / view.k; lx = ev.clientX; ly = ev.clientY; redraw(); };
+  const move = (ev) => { view.s = clampS(view.s + view.dir * (ev.clientY - ly) / view.k); view.t -= view.dir * (ev.clientX - lx) / view.k; crossOver(); lx = ev.clientX; ly = ev.clientY; redraw(); };
   const up = () => { canvas.classList.remove("held"); canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up); };
   canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
 });
@@ -932,7 +1099,7 @@ document.addEventListener("keydown", (e) => {
   if (document.body.classList.contains("list-open")) return;
   if (!view.line) return;
   const screen = canvas.clientHeight / view.k, moves = { ArrowUp: 0.1, ArrowDown: -0.1, PageUp: 0.8, PageDown: -0.8 };
-  if (e.key in moves) { glideTo((goal ?? view.s) + moves[e.key] * screen); e.preventDefault(); }
+  if (e.key in moves) { glideTo((goal ?? view.s) + view.dir * moves[e.key] * screen); e.preventDefault(); }
   else if (e.key === "ArrowRight") { step(1); e.preventDefault(); }
   else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
   else if (e.key === "+" || e.key === "=") zoomAt(1.5, canvas.clientHeight / 2);
