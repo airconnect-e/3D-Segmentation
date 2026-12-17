@@ -129,6 +129,13 @@ $env:CRACK_DETECTOR_PACKAGE = "D:\path\to\Road Crack 3D Segmentation\models\deep
 #    (about 2.5 minutes, 76 MB). Upload it as an admin on road_webapp's import page. --fill puts LaMa's fill in the images.
 python -I road_2d\export_package.py --viewer road_2d\web\viewer --pyramid road_2d\web\ortho\viewer `
     --out road_2d\package\road2d_package.zip
+
+# 8. optional, after 5: rain water from road_3d's shallow-water model as map layers ("น้ำฝน (จำลอง)" on the map,
+#    "น้ำฝน" under the top view) and the perspective clips as camera pins. <rain> is rain_sim.py's output with the
+#    drains found in the video. The model runs on the GPU (about 6 minutes for 3 rates); the page reads
+#    web\viewer\rain\rain.js when it is there, so step 5 run again keeps the layers.
+.venv-gsplat311\Scripts\python.exe -I road_3d\rain_layers.py <rain> --rates 5,30,60 --minutes 30 --after 30
+.venv-gsplat311\Scripts\python.exe -I road_3d\rain_web.py <rain> road_2d\web\viewer --clip <rain>\street_B_3d.mp4
 ```
 
 In the package the section images run along the road from the top down (so road_webapp's strip joins

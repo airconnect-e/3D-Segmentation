@@ -235,6 +235,40 @@
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--navy); color: #fff; padding: 8px 16px; border-radius: 8px;
     z-index: 1200; opacity: 0; transition: opacity 0.2s; pointer-events: none; box-shadow: var(--shadow-float); font-size: 13px; }
   .toast.show { opacity: 1; }
+
+  /* rain: the water model's layers and the perspective clips (road_3d/rain_web.py writes rain/rain.js beside the page) */
+  .b[hidden], .raincard[hidden] { display: none; }
+  .raincard { display: grid; gap: 8px; padding: 10px; background: #fff; border-radius: 12px; box-shadow: var(--shadow-float); font-size: 12px;
+    max-height: calc(100vh - var(--head) - 240px); overflow: auto; }
+  .raincard h3 { margin: 0; font: 600 13px/1.3 var(--display); color: var(--navy); }
+  .rlayers { display: grid; gap: 4px; }
+  .rlayers button { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 8px; cursor: pointer; line-height: 1.3; }
+  .rlayers button:hover { background: var(--well); }
+  .rlayers button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy-soft); }
+  .rlayers b { display: block; font-size: 12.5px; font-weight: 600; color: var(--navy); }
+  .rlayers small { font-size: 11px; color: var(--s500); }
+  .rkey { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font: 11px var(--mono); color: var(--s600); }
+  .rkey span { display: flex; align-items: center; gap: 5px; }
+  .rkey i { width: 12px; height: 12px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
+  .rkey .off { opacity: 0.3; }
+  .rstat { font-size: 11.5px; color: var(--fg); line-height: 1.45; }
+  .rnote { font-size: 10.5px; line-height: 1.4; color: var(--s500); }
+  #map.rain-on .leaflet-overlay-pane svg { opacity: 0.35; }
+  .clip-pin { position: relative; width: 34px; height: 34px; display: grid; place-items: center; cursor: pointer; }
+  .clip-pin .ar { position: absolute; inset: 0; transform: rotate(var(--rot)); pointer-events: none; }
+  .clip-pin .ar::after { content: ""; position: absolute; left: 100%; top: 50%; margin: -6px 0 0 -5px; border: 6px solid transparent; border-left: 9px solid var(--navy); }
+  .clip-pin .dot { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--navy); border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); transition: transform 0.15s; }
+  .clip-pin:hover .dot { transform: scale(1.12); }
+  .clip-pin svg { width: 16px; height: 16px; }
+  .clipmodal { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; padding: 24px; background: rgb(11 18 32 / 0.72); }
+  .clipmodal[hidden] { display: none; }
+  .clipbox { width: min(1280px, 100%); background: #fff; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-sheet); }
+  .cliphead { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .cliphead b { font: 600 16px/1.3 var(--display); color: var(--navy); }
+  .cliphead small { color: var(--s500); }
+  .clipbox video { display: block; width: 100%; max-height: calc(100vh - 210px); background: #000; }
+  .clipnote { padding: 10px 14px 14px; font-size: 12.5px; color: var(--s600); }
   @media (max-width: 1100px) { .survey > div { display: none; } }
   @media (max-width: 900px) {
     :root { --card-l: calc(100vw - 24px); --card-r: calc(100vw - 24px); }
@@ -271,6 +305,8 @@
 <div class="mapbtns">
   <button type="button" class="b" id="satBtn" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span data-t="satellite"></span></button>
   <button type="button" class="b" id="unsBtn" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 20 9 4M15 4l3 16M11.5 8v.01M12 13v.01M12.5 18v.01"/></svg><span data-t="unsurveyed"></span></button>
+  <button type="button" class="b" id="rainBtn" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/></svg><span data-t="rain"></span></button>
+  <div class="raincard" id="rainCard" hidden></div>
 </div>
 
 <section class="sheet over sheet-in" id="over">
@@ -307,6 +343,7 @@
     <button type="button" class="b chip" disabled><span class="sw" style="background:#a855f7"></span><span data-t="patching"></span><span class="n">–</span></button>
     <button type="button" class="b chip" disabled><span class="sw" style="background:#2563eb"></span><span data-t="joints"></span><span class="n">–</span></button>
     <button type="button" class="b chip" id="fillBtn" aria-pressed="true" title="LaMa" hidden><span class="sw" style="background:#9aa3ad"></span><span data-t="filled"></span></button>
+    <button type="button" class="b chip" id="waterBtn" aria-pressed="false" hidden><span class="sw" style="background:linear-gradient(90deg,#7cc8ff 0 33%,#1d3fcf 33% 66%,#ff2d95 66%)"></span><span data-t="water"></span></button>
     <button type="button" class="b chip" id="rulerBtn" aria-pressed="true"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2"/></svg><span data-t="ruler"></span></button>
     <button type="button" class="b chip" id="measureBtn" aria-pressed="false"><svg class="s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 20 4M4 20v-5M4 20h5M20 4v5M20 4h-5"/></svg><span data-t="measure"></span></button>
   </div>
@@ -355,9 +392,19 @@
   <div class="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
 </section>
 <div class="toast" id="toast"></div>
+<div class="clipmodal" id="clipModal" hidden>
+  <div class="clipbox sheet-in" role="dialog" aria-modal="true" aria-labelledby="clipTitle">
+    <div class="cliphead"><div><b id="clipTitle"></b><br><small id="clipSub"></small></div><span class="spacer" style="flex:1"></span>
+      <button type="button" class="b icon" id="clipClose" aria-label="Close"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <video id="clipVideo" controls playsinline preload="metadata"></video>
+    <div class="clipnote" id="clipNote"></div>
+  </div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<!-- the rain layers and clips, when road_3d/rain_web.py has put them beside the page (else the page goes without) -->
+<script src="rain/rain.js"></script>
 <script>
 const C = __CONFIG__;
 const $ = (id) => document.getElementById(id);
@@ -365,7 +412,7 @@ const $ = (id) => document.getElementById(id);
 // ---- words, in Thai and English (road_webapp's where it has them)
 const WORDS = {
   th: { map: "แผนที่", repair: "จุดที่ต้องซ่อม", satellite: "ดาวเทียม", unsurveyed: "ถนนที่ยังไม่สำรวจ", surveyTitle: "การสำรวจถนน",
-    thisRun: "รอบนี้", fullImage: "เปิดภาพเต็ม", closeFull: "ย่อภาพ", show: "แสดง", filled: "เติมถนน",
+    thisRun: "รอบนี้", fullImage: "เปิดภาพเต็ม", closeFull: "ย่อภาพ", show: "แสดง", filled: "เติมถนน", rain: "น้ำฝน (จำลอง)", water: "น้ำฝน",
     turnTo: "ไปต่อที่", ruler: "ไม้บรรทัด", measure: "วัดระยะ", measureHint: "ลากบนภาพเพื่อวัด · Esc ล้าง", along: "ตามถนน", across: "ขวางถนน",
     maxWidth: "กว้างสุด", chainage: "ระยะจากจุดเริ่ม", chainNote: "กม.+ม. จากจุดเริ่ม", coords: "พิกัด", copy: "คัดลอก", copied: "คัดลอกพิกัดแล้ว",
     cracks: "รอยแตก", crackUnit: "รอย", totalLength: "ความยาวรวม", crackArea: "พื้นที่รอยแตก", roadWidth: "ความกว้างถนน",
@@ -378,7 +425,7 @@ const WORDS = {
     legendRoute: "สำรวจแล้ว", legendMid: "รอยแตก mid / high", legendHigh: "ช่วงที่เป็น high", from: "เริ่ม",
     unsLoading: "กำลังโหลดถนนจาก OpenStreetMap…", unsFail: "โหลดถนนจาก OpenStreetMap ไม่ได้", unsNone: "ไม่พบถนนที่ยังไม่สำรวจในบริเวณนี้" },
   en: { map: "Map", repair: "Repair list", satellite: "Satellite", unsurveyed: "Unsurveyed", surveyTitle: "Road survey",
-    thisRun: "This run", fullImage: "Open full image", closeFull: "Smaller", show: "Show", filled: "Inpainted",
+    thisRun: "This run", fullImage: "Open full image", closeFull: "Smaller", show: "Show", filled: "Inpainted", rain: "Rain (model)", water: "Rain water",
     turnTo: "Go on along", ruler: "Ruler", measure: "Measure", measureHint: "Drag on the picture to measure · Esc clears", along: "along", across: "across",
     maxWidth: "Max width", chainage: "Chainage", chainNote: "km+m from the start", coords: "Coordinates", copy: "Copy", copied: "Coordinates copied",
     cracks: "Cracks", crackUnit: "cracks", totalLength: "Total length", crackArea: "Crack area", roadWidth: "Road width",
@@ -884,6 +931,7 @@ function draw() {
     const fineList = need(fine);
     if (fineList.some((q) => !q.im) && coarse.level !== fine.level) paint(coarse, need(coarse));
     paint(fine, fineList);
+    if (rain.stage && rain.sel) { const im = rainImage(rain.sel); if (im) paintWater(im, p, T, N, R, H, yMid, hb, half, k, cx, dpr); }
     ctx.restore();
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1108,6 +1156,175 @@ document.addEventListener("keydown", (e) => {
 });
 new ResizeObserver(() => { if (view.line) drawRail(view.line); redraw(); }).observe(canvas);
 
+// ---- rain: the water model's layers (road_3d/rain_layers.py, rain_web.py) on the map and on the top view, the
+// drains with what they take, and the perspective clips (rain_view3d.py) as camera pins; all from rain/rain.js beside
+// the page, when it is there. The layer pictures are north up in the frame toLatLng() puts on the street map.
+const RAIN = window.RAIN || null;
+const rain = { sel: null, map: false, stage: false, overlay: null, imgs: {}, clip: null };
+const RW = {
+  th: { title: "น้ำฝนจากแบบจำลอง", light: "ฝนเบา", heavy: "ฝนหนัก", vheavy: "ฝนหนักมาก", mmh: "มม./ชม.", mm: "มม.", cm: "ซม.", m2: "ตร.ม.",
+    maxSub: (m) => `น้ำลึกสุดตลอดฝน ${m} นาที`, after: (m, cls) => `หลัง${cls}หยุด ${m} นาที`,
+    afterSub: (rs, mm) => `ฝน ${rs.join(" หรือ ")} มม./ชม.${rs.length > 1 ? " ได้ภาพเดียวกัน" : ""} · เฉพาะลึก ${mm} มม. ขึ้นไป`,
+    wet: "ถนนเปียก", deep: "ลึก 1 ซม. ขึ้นไป", pool: (mm) => `น้ำขัง ${mm} มม. ขึ้นไป`,
+    note: (m) => `แบบจำลอง (demo) · ฝนตก ${m} นาที · ท่อรับน้ำได้ไม่จำกัด · ความสูงตามแนวถนนคลาดได้ ±25 ซม.: แอ่งและน้ำริมขอบเชื่อได้ ทิศน้ำไหลไกลๆ ยังไม่แม่น`,
+    drains: "ท่อที่พบในวิดีโอ",
+    drain: "ท่อ", peak: "รับน้ำสูงสุด", lmin: "ล./นาที",
+    clip: "คลิปมุมมองจากกล้อง", clipOpen: "คลิกเพื่อดู", street: { "street B": "ถนน B" },
+    clipSub: (c) => `ฝน ${c.rate} มม./ชม. ${c.rain_minutes} นาที แล้วหยุด ${c.after_minutes} นาที · กล้องสูง ${c.cam_height_m} ม.`,
+    clipNote: "ซ้าย: น้ำแบบเสมือนจริง (ถนนเปียกเข้ม แอ่งน้ำสะท้อนเงา หยดฝน) · ขวา: ความลึกน้ำเป็นสี ชุดเดียวกับชั้นน้ำฝนบนแผนที่ เส้นขาวคือทางที่น้ำไหล วงเหลืองคือท่อพร้อมปริมาณน้ำที่รับ · ช่วงฝนตกเร่งเวลา ช่วงท้ายฝนเป็นเวลาจริง แล้วเร่งเวลาหลังฝนหยุด" },
+  en: { title: "Rain water from the model", light: "Light rain", heavy: "Heavy rain", vheavy: "Very heavy rain", mmh: "mm/h", mm: "mm", cm: "cm", m2: "m²",
+    maxSub: (m) => `deepest water over ${m} min of rain`, after: (m, cls) => `${m} min after ${cls.toLowerCase()}`,
+    afterSub: (rs, mm) => `${rs.join(" or ")} mm/h${rs.length > 1 ? " (the same picture)" : ""} · ${mm} mm and deeper only`,
+    wet: "Wet road", deep: "1 cm and deeper", pool: (mm) => `Standing water ${mm} mm+`,
+    note: (m) => `Model (demo) · ${m} min of rain · drains take all that reaches them · heights along the streets within ±25 cm: pools and kerb streams hold, where far water goes does not yet`,
+    drains: "drains found in the video",
+    drain: "Drain", peak: "peak inflow", lmin: "L/min",
+    clip: "Perspective clip", clipOpen: "click to play", street: {},
+    clipSub: (c) => `${c.rate} mm/h for ${c.rain_minutes} min, then ${c.after_minutes} min dry · camera ${c.cam_height_m} m up`,
+    clipNote: "Left: the water as it would look (the road darkens, puddles mirror, rain) · right: water depth in colour, the same classes as the map's rain layer; white trails where the water flows, yellow rings the drains with what they take · the rain in time-lapse, its end in real time, then time-lapse after it stops" },
+};
+const rw = (k) => RW[lang][k];
+const rainLayer = (id) => RAIN.layers.find((q) => q.id === id);
+const rainClass = (rate) => rw(rate < 10 ? "light" : rate < 50 ? "heavy" : "vheavy");
+const rainName = (q) => q.kind === "after" ? rw("after")(RAIN.after_minutes, rainClass(Math.min(...q.rates))) : `${rainClass(q.rate)} · ${q.rate} ${rw("mmh")}`;
+const rainSub = (q) => q.kind === "after" ? rw("afterSub")(q.rates, q.min_mm) : rw("maxSub")(RAIN.minutes);
+const streetName = (c) => rw("street")[c.label] || c.label;
+/** The map frame -> the frame on the street map (east, south; metres): toLatLng() up to its last line. */
+const toGeo = (x, z) => {
+  const qx = x - al.centre[0], qz = z - al.centre[1];
+  return [al.centre[0] + al.scale * (ct * qx - st * qz) + al.dx, al.centre[1] + al.scale * (st * qx + ct * qz) + al.dz];
+};
+const geoLL = (x1, z1) => L.latLng(C.origin.lat - z1 / C.R / RAD, C.origin.lon + x1 / (C.R * coslat) / RAD);
+map.createPane("rainWater").style.zIndex = 350; // under the route lines
+map.getPane("rainWater").style.pointerEvents = "none";
+map.createPane("rainTop").style.zIndex = 450; // drains and a clip's view over the lines, under the pins
+const rainTop = L.svg({ pane: "rainTop" });
+const drainLayer = L.layerGroup();
+function classLabel(i) {
+  const a = RAIN.classes[i].mm, b = RAIN.classes[i + 1] && RAIN.classes[i + 1].mm;
+  if (!b) return `${a / 10} ${rw("cm")} +`;
+  return a < 10 ? `${a}–${b} ${rw("mm")}` : `${a / 10}–${b / 10} ${rw("cm")}`;
+}
+function rainStat(q) {
+  const area = (m2) => `<b>${fmt(m2)} ${rw("m2")}</b> (${fmt(100 * m2 / RAIN.road_m2, 1)}%)`;
+  if (q.kind === "after") return `${rw("pool")(q.min_mm)}: ${area(q.pool_m2)}<br>${rw("deep")}: ${area(q.deep_m2)}`;
+  return `${rw("wet")}: ${area(q.wet_m2)}<br>${rw("deep")}: ${area(q.deep_m2)}`;
+}
+function renderRain() {
+  if (!RAIN) return;
+  const q = rainLayer(rain.sel), card = $("rainCard");
+  card.innerHTML = `<h3>${rw("title")}</h3><div class="rlayers">${RAIN.layers.map((o) => `<button type="button" data-id="${o.id}" aria-pressed="${o.id === rain.sel}">`
+    + `<b>${rainName(o)}</b><small>${rainSub(o)}</small></button>`).join("")}</div>`
+    + `<div class="rkey">${RAIN.classes.map((c, i) => `<span class="${q.kind === "after" && c.mm < q.min_mm ? "off" : ""}"><i style="background:${c.color}"></i>${classLabel(i)}</span>`).join("")}<span style="grid-column:1/-1"><i style="background:#ffd60a;border-radius:50%;box-shadow:inset 0 0 0 2px #0b2152"></i>${rw("drains")} (${RAIN.drains.length})</span></div>`
+    + `<div class="rstat">${rainStat(q)}</div><div class="rnote">${rw("note")(RAIN.minutes)}</div>`;
+  card.querySelectorAll("button[data-id]").forEach((b) => b.onclick = () => { rain.sel = b.dataset.id; showRain(); });
+  if (rain.clip) fillClip(rain.clip);
+}
+function showRain() {
+  const q = rainLayer(rain.sel);
+  if (rain.map) {
+    if (rain.overlay) rain.overlay.setUrl(q.img);
+    else {
+      const g = RAIN.geo;
+      rain.overlay = L.imageOverlay(q.img, L.latLngBounds(geoLL(g.x, g.z + g.h * g.px), geoLL(g.x + g.w * g.px, g.z)),
+        { pane: "rainWater", opacity: 0.9, interactive: false }).addTo(map);
+    }
+    drainLayer.addTo(map);
+  } else {
+    if (rain.overlay) { map.removeLayer(rain.overlay); rain.overlay = null; }
+    map.removeLayer(drainLayer);
+  }
+  $("map").classList.toggle("rain-on", rain.map);
+  $("rainBtn").setAttribute("aria-pressed", String(rain.map));
+  $("rainCard").hidden = !rain.map;
+  $("waterBtn").setAttribute("aria-pressed", String(rain.stage));
+  renderRain();
+  redraw();
+}
+/** A layer's picture for the top view, once it is in. */
+function rainImage(id) {
+  let e = rain.imgs[id];
+  if (!e) { e = rain.imgs[id] = { im: new Image(), ok: false }; e.im.onload = () => { e.ok = true; redraw(); }; e.im.src = rainLayer(id).img; }
+  return e.ok ? e.im : null;
+}
+/** The water on one band of the top view: the layer's pixel -> the map frame (toMap's turn) -> the screen (the band's
+ *  own transform, as paint() in draw()), and only the part of the picture under the band. */
+function paintWater(im, p, T, N, R, Hd, yMid, hb, half, k, cx, dpr) {
+  const g = RAIN.geo, sc = g.px / al.scale;
+  const m11 = ct * sc, m12 = st * sc, m21 = -st * sc, m22 = ct * sc;
+  const ex = g.x - al.centre[0] - al.dx, ez = g.z - al.centre[1] - al.dz;
+  const m13 = al.centre[0] + (ct * ex + st * ez) / al.scale - p[0], m23 = al.centre[1] + (-st * ex + ct * ez) / al.scale - p[1];
+  const a = k * (R[0] * m11 + R[1] * m21), c = k * (R[0] * m12 + R[1] * m22), e = cx + k * (R[0] * m13 + R[1] * m23);
+  const b = -k * (Hd[0] * m11 + Hd[1] * m21), d = -k * (Hd[0] * m12 + Hd[1] * m22), f = yMid - k * (Hd[0] * m13 + Hd[1] * m23);
+  let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
+  for (const s of [-hb - 0.1, hb + 0.1]) for (const t of [-half - 0.2, half + 0.2]) {
+    const [x1, z1] = toGeo(p[0] + s * T[0] + t * N[0], p[1] + s * T[1] + t * N[1]);
+    const i = (x1 - g.x) / g.px, j = (z1 - g.z) / g.px;
+    i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+  }
+  i0 = Math.max(0, Math.floor(i0) - 1); j0 = Math.max(0, Math.floor(j0) - 1);
+  i1 = Math.min(g.w, Math.ceil(i1) + 1); j1 = Math.min(g.h, Math.ceil(j1) + 1);
+  if (i1 <= i0 || j1 <= j0) return;
+  ctx.setTransform(a * dpr, b * dpr, c * dpr, d * dpr, e * dpr, f * dpr);
+  ctx.globalAlpha = 0.85;
+  ctx.drawImage(im, i0, j0, i1 - i0, j1 - j0, i0, j0, i1 - i0, j1 - j0);
+  ctx.globalAlpha = 1;
+}
+// the perspective clips: a camera pin where the camera stood, pointing the way it looks; its view while the pointer is on it
+const CAM_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/></svg>';
+function fillClip(c) {
+  $("clipTitle").textContent = `${rw("clip")} · ${streetName(c)}`;
+  $("clipSub").textContent = rw("clipSub")(c);
+  $("clipNote").textContent = rw("clipNote");
+}
+function openClip(c) {
+  rain.clip = c; fillClip(c);
+  const v = $("clipVideo");
+  if (c.poster) v.poster = c.poster; else v.removeAttribute("poster");
+  v.src = c.video;
+  $("clipModal").hidden = false;
+  v.play().catch(() => {});
+  $("clipClose").focus();
+}
+function closeClip() {
+  const v = $("clipVideo");
+  v.pause(); v.removeAttribute("src"); v.load();
+  $("clipModal").hidden = true; rain.clip = null;
+}
+if (RAIN) {
+  rain.sel = (RAIN.layers.filter((q) => q.kind === "max").sort((u, v) => v.rate - u.rate)[0] || RAIN.layers[0]).id;
+  for (const d of RAIN.drains) {
+    const m = L.circleMarker(toLatLng(d.xz[0], d.xz[1]), { pane: "rainTop", renderer: rainTop, radius: 5, color: "#0b2152", weight: 2, fillColor: "#ffd60a", fillOpacity: 1 });
+    m.bindTooltip(() => {
+      const q = rainLayer(rain.sel), key = "r" + String(q.rate).replace(".", "p");
+      return `${rw("drain")} #${d.id} · ${rw("peak")} <b>${fmt(d.peak[key] || 0)}</b> ${rw("lmin")} (${q.rate} ${rw("mmh")})`;
+    }, { direction: "top", offset: [0, -6] });
+    m.addTo(drainLayer);
+  }
+  for (const c of RAIN.clips) {
+    const a = toGeo(c.cam[0], c.cam[1]), b = toGeo(c.look[0], c.look[1]);
+    const rot = Math.atan2(b[1] - a[1], b[0] - a[0]) / RAD;
+    const m = L.marker(toLatLng(c.cam[0], c.cam[1]), { riseOnHover: true, zIndexOffset: 1000,
+      icon: L.divIcon({ className: "", html: `<div class="clip-pin" style="--rot:${rot.toFixed(1)}deg"><span class="ar"></span><span class="dot">${CAM_ICON}</span></div>`, iconSize: [34, 34] }) }).addTo(map);
+    const dir = Math.atan2(c.look[1] - c.cam[1], c.look[0] - c.cam[0]), half_ = c.fov_deg * RAD / 2, reach = 40, ring = [toLatLng(c.cam[0], c.cam[1])];
+    for (let i = -8; i <= 8; i++) { const u = dir + half_ * i / 8; ring.push(toLatLng(c.cam[0] + Math.cos(u) * reach, c.cam[1] + Math.sin(u) * reach)); }
+    const cone = L.polygon(ring, { pane: "rainTop", renderer: rainTop, color: "#0b2152", weight: 1.5, dashArray: "5 5", fillColor: "#0b2152", fillOpacity: 0.12, interactive: false });
+    m.bindTooltip(() => `<b>${rw("clip")}</b> · ${streetName(c)} · ${rw("clipOpen")}`, { direction: "top", offset: [0, -18] });
+    m.on("mouseover", () => cone.addTo(map)); m.on("mouseout", () => map.removeLayer(cone));
+    m.on("click", () => openClip(c));
+  }
+  $("rainBtn").hidden = false; $("waterBtn").hidden = false;
+  $("rainBtn").onclick = () => { rain.map = !rain.map; showRain(); };
+  $("waterBtn").onclick = () => { rain.stage = !rain.stage; showRain(); if (rain.stage) toast(rainName(rainLayer(rain.sel))); };
+  $("clipClose").onclick = closeClip;
+  $("clipModal").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeClip(); });
+  // while a clip is open: Esc closes it (and only it), and keys pressed in it (the video's own) stop there
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("clipModal").hidden) { e.stopPropagation(); e.preventDefault(); closeClip(); }
+  }, true);
+  $("clipModal").addEventListener("keydown", (e) => e.stopPropagation());
+}
+
 // ---- overview, legend, repair list
 let filter = "all";
 /** A road's condition as metres by what the map shows: high, mid, nothing to repair. */
@@ -1166,6 +1383,7 @@ function renderStatic() {
     + `<td class="num">${fmt(p.length_m, 2)}</td><td class="num">${fmt(p.max_mm, 1)}</td><td class="num">${fmt(p.density, 2)}</td><td class="num">${fmt(p.area_cm2)}</td></tr>`).join("");
   $("tbody").querySelectorAll("tr[data-i]").forEach((tr) => tr.onclick = () => { showView("map"); select(Number(tr.dataset.i)); });
   if (view.cur >= 0) { showPanel(view.cur); redraw(); }
+  renderRain();
 }
 function showView(v) {
   document.body.classList.toggle("list-open", v === "list");
